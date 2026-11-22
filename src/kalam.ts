@@ -103,7 +103,7 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
     firstPendingAt ??= now;
     const wait = Math.max(0, Math.min(quietMs, firstPendingAt + deadlineMs - now));
     cancelTimer?.();
-    // The timer may fire before the paint frame only if the deadline is already past; run() then still waits for it.
+    // The timer may fire before the paint frame only if the deadline is already past; the work then waits for the frame.
     cancelTimer = scheduler.timeout(() => { cancelTimer = undefined; if (framed) run(); }, wait);
   };
   const onTransaction = ({ transaction }: { transaction: { readonly docChanged: boolean } }) => {
@@ -117,7 +117,8 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
     cancelFrame?.();
     cancelFrame = scheduler.frame(() => {
       cancelFrame = undefined; framed = true;
-      if (!cancelTimer) run();
+      // A frame callback runs before the browser paints that frame, so overdue work goes to a macrotask after it.
+      if (!cancelTimer) cancelTimer = scheduler.timeout(() => { cancelTimer = undefined; run(); }, 0);
     });
     arm();
   };

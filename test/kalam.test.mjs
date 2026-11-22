@@ -60,7 +60,9 @@ test("derived work never runs before the keystroke's paint frame, even when its 
   time.advance(1000);
   assert.deepEqual(time.log, [], "no derived work before the paint, however long the frame takes under load");
   time.paint();
-  assert.deepEqual(time.log, ["paint", "derived"]);
+  assert.deepEqual(time.log, ["paint"], "never inside the frame callback: that runs before the browser paints the frame");
+  time.advance(0);
+  assert.deepEqual(time.log, ["paint", "derived"], "a macrotask posted from the frame runs it");
 });
 
 test("after the paint, derived work waits the quiet gap so it lands between keystrokes", () => {

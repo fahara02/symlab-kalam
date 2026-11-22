@@ -12,7 +12,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "t10": "npm run build && node harness/t10.mjs"
   },
   "peerDependencies": { "react": ">=18" },
   "peerDependenciesMeta": { "react": { "optional": true } },

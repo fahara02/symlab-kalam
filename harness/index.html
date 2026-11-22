@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalam T10 harness</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body, #root { margin: 0; height: 100%; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; color: #1b2230; }
+  .shell { display: flex; height: 100%; }
+  .rail { width: 56px; flex: none; background: #1f2a44; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; color: #fff; }
+  .rail span { display: grid; place-items: center; height: 40px; border-radius: 8px; background: #2c3a5c; }
+  .paper-scroller { flex: 1; min-width: 0; overflow: auto; padding: 24px; background: #e9ecf2; }
+  .sheet-frame { margin: 0 auto; width: max-content; }
+  .sheet { width: 794px; min-height: 1123px; background: #fff; box-shadow: 0 2px 12px rgb(0 0 0 / .18); }
+  .prescription-pad { padding: 40px 48px 56px; outline: none; font: 13px/1.5 Georgia, "Times New Roman", serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .prescription-pad h3 { margin: 14px 0 6px; padding-bottom: 4px; border-bottom: 3px double #2b3553; font: 600 15px/1.3 system-ui, sans-serif; }
+  .record-field { padding: 1px 0; }
+  .record-field::before { content: attr(data-label) ": "; color: #5b6478; font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .02em; }
+  .medication-block { display: grid; grid-template-columns: 2.2fr 1fr 1fr 1.2fr 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px dashed #cfd5e2; }
+  .medication-block .record-field::before { content: none; }
+  .tools { width: 380px; flex: none; overflow: auto; padding: 16px; border-left: 1px solid #d5dae5; background: #fafbfd; }
+  .tools .row, .chart-row { display: flex; gap: 6px; align-items: center; padding: 2px 0; font-size: 12px; }
+  .tools .medicines { padding-left: 18px; }
+  .badge { background: #e3e8f4; border-radius: 4px; padding: 0 4px; }
+  .muted { color: #6b7385; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #3a7bd5; }
+  button { font: inherit; font-size: 11px; }
+  @media (max-width: 1023px) {
+    .rail { display: none; }
+    .paper-scroller { padding: 12px; }
+    .tools { display: none; } /* the phone's tools drawer is closed; React still renders it */
+  }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

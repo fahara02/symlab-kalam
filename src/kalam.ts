@@ -57,8 +57,11 @@ export interface Kalam<J = unknown> {
   snapshot(): Snapshot<J>;
   subscribe(priority: "derived", listener: (snapshot: Snapshot<J>, delivery: Delivery) => void, options?: SubscribeOptions): () => void;
   subscribe(priority: "paint", listener: (transaction: { readonly docChanged: boolean }) => void): () => void;
-  /** Runs every pending derived subscriber now with the current snapshot, and answers it. Idempotent. */
+  /** Runs every pending derived subscriber now with the current snapshot, then flushes every bound store, and answers
+   * the snapshot. Idempotent. */
   flush(): Snapshot<J>;
+  /** A store this Kalam's `flush()` also flushes (a draft store's `bind` registers itself). Answers an unbind. */
+  bindStore(store: { flush(): void }): () => void;
   /** Whether derived work is waiting. */
   pending(): boolean;
   destroy(): void;
@@ -77,6 +80,7 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
   const quietMs = options.quietMs ?? QUIET_MS, deadlineMs = options.deadlineMs ?? DEADLINE_MS;
   const derived = new Set<Entry<J>>();
   const paint = new Set<(transaction: { readonly docChanged: boolean }) => void>();
+  const stores = new Set<{ flush(): void }>();
   let revision = 0, heldDoc: object = editor.state.doc, held: SnapshotData<J> | undefined;
   let firstPendingAt: number | undefined, framed = true, destroyed = false;
   let cancelFrame: (() => void) | undefined, cancelTimer: (() => void) | undefined;
@@ -143,14 +147,15 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
   return {
     snapshot,
     subscribe: subscribe as Kalam<J>["subscribe"],
-    flush: () => { run(FLUSHED); return snapshot(); },
+    flush: () => { run(FLUSHED); for (const store of [...stores]) store.flush(); return snapshot(); },
+    bindStore: (store) => { if (destroyed) return () => {}; stores.add(store); return () => { stores.delete(store); }; },
     pending: () => [...derived].some((entry) => entry.due),
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
       cancel();
       editor.off("transaction", onTransaction);
-      derived.clear(); paint.clear();
+      derived.clear(); paint.clear(); stores.clear();
     },
   };
 }

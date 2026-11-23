@@ -35,6 +35,9 @@ export interface Snapshot<J = unknown> {
 }
 
 export type Priority = "paint" | "derived";
+/** How a derived delivery came: `scheduled` after the paint frame and the quiet gap, or `flush` (a save, a sign, a pick, a
+ * navigation asked for the last keystroke now). A binding may defer scheduled work's re-render; a flush must land at once. */
+export interface Delivery { readonly flushed: boolean }
 export interface SubscribeOptions {
   /** Also deliver when only the selection moved (a dictation target). Default: document changes only. */
   readonly selection?: boolean;
@@ -52,7 +55,7 @@ export interface KalamOptions<J = unknown> {
 export interface Kalam<J = unknown> {
   /** The current document's snapshot (never stale: built from the editor's state now). */
   snapshot(): Snapshot<J>;
-  subscribe(priority: "derived", listener: (snapshot: Snapshot<J>) => void, options?: SubscribeOptions): () => void;
+  subscribe(priority: "derived", listener: (snapshot: Snapshot<J>, delivery: Delivery) => void, options?: SubscribeOptions): () => void;
   subscribe(priority: "paint", listener: (transaction: { readonly docChanged: boolean }) => void): () => void;
   /** Runs every pending derived subscriber now with the current snapshot, and answers it. Idempotent. */
   flush(): Snapshot<J>;
@@ -66,7 +69,8 @@ const QUIET_MS = 50;
 // constant: the longest derived state may lag the document while typing continues (ms)
 const DEADLINE_MS = 150;
 
-interface Entry<J> { readonly listener: (snapshot: Snapshot<J>) => void; readonly selection: boolean; due: boolean }
+interface Entry<J> { readonly listener: (snapshot: Snapshot<J>, delivery: Delivery) => void; readonly selection: boolean; due: boolean }
+const SCHEDULED: Delivery = Object.freeze({ flushed: false }), FLUSHED: Delivery = Object.freeze({ flushed: true });
 
 export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptions<J> = {}): Kalam<J> {
   const scheduler = options.scheduler ?? browserScheduler();
@@ -85,7 +89,7 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
   const snapshot = (): Snapshot<J> => view(data(), editor.state.selection);
 
   const cancel = () => { cancelFrame?.(); cancelTimer?.(); cancelFrame = cancelTimer = undefined; };
-  const run = () => {
+  const run = (delivery: Delivery = SCHEDULED) => {
     cancel();
     firstPendingAt = undefined;
     if (destroyed) return;
@@ -94,7 +98,7 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
     const current = snapshot();
     for (const entry of due) {
       entry.due = false;
-      if (derived.has(entry)) entry.listener(current);
+      if (derived.has(entry)) entry.listener(current, delivery);
     }
   };
   const arm = () => {
@@ -124,14 +128,14 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
   };
   editor.on("transaction", onTransaction);
 
-  function subscribe(priority: Priority, listener: (value: never) => void, subscribeOptions: SubscribeOptions = {}): () => void {
+  function subscribe(priority: Priority, listener: (value: never, delivery: never) => void, subscribeOptions: SubscribeOptions = {}): () => void {
     if (destroyed) return () => {};
     if (priority === "paint") {
       const paintListener = listener as (transaction: { readonly docChanged: boolean }) => void;
       paint.add(paintListener);
       return () => { paint.delete(paintListener); };
     }
-    const entry: Entry<J> = { listener: listener as (snapshot: Snapshot<J>) => void, selection: !!subscribeOptions.selection, due: false };
+    const entry: Entry<J> = { listener: listener as (snapshot: Snapshot<J>, delivery: Delivery) => void, selection: !!subscribeOptions.selection, due: false };
     derived.add(entry);
     return () => { derived.delete(entry); };
   }
@@ -139,7 +143,7 @@ export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptio
   return {
     snapshot,
     subscribe: subscribe as Kalam<J>["subscribe"],
-    flush: () => { run(); return snapshot(); },
+    flush: () => { run(FLUSHED); return snapshot(); },
     pending: () => [...derived].some((entry) => entry.due),
     destroy: () => {
       if (destroyed) return;

@@ -185,3 +185,12 @@ test("an unsubscribed listener is not called, even if it was due", () => {
   time.paint(); time.advance(200);
   assert.deepEqual(seen, ["kept"]);
 });
+
+test("each derived delivery says how it came: scheduled after the paint, or a flush that must land at once", () => {
+  const editor = editorOf(), time = clock(), seen = [];
+  const kalam = createKalam(editor, { scheduler: time.scheduler });
+  kalam.subscribe("derived", (snapshot, delivery) => seen.push([text(snapshot), delivery.flushed]));
+  editor.type("a"); time.paint(); time.advance(50);
+  editor.type("b"); kalam.flush();
+  assert.deepEqual(seen, [["Rxa", false], ["Rxab", true]]);
+});

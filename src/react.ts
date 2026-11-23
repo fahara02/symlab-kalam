@@ -1,10 +1,12 @@
 /**
  * React bindings. `useKalam` attaches Kalam to a TipTap editor for the editor's lifetime. `useKalamValue` replaces a
- * `useEditorState` selector that re-read the document on every transaction: the selector runs as derived work, after
- * the paint, and its result reaches React under startTransition, so the next keystroke can interrupt the re-render.
+ * `useEditorState` selector that re-read the document on every transaction, and `useKalamDerived` lifts derived work
+ * into the app's own state (a document's onChange): both run as derived work, after the paint, and a scheduled delivery
+ * reaches React under startTransition, so the re-render it causes yields to the next keystroke instead of blocking it.
+ * A flush (a save, a sign, a pick, a navigation) is delivered synchronously, so what it reads is the last keystroke.
  */
 import { startTransition, useEffect, useRef, useState } from "react";
-import { createKalam, type EditorLike, type Kalam, type KalamOptions, type Snapshot } from "./kalam.js";
+import { createKalam, type Delivery, type EditorLike, type Kalam, type KalamOptions, type Snapshot } from "./kalam.js";
 
 export function useKalam<J = unknown>(editor: EditorLike | null | undefined, options?: KalamOptions<J>): Kalam<J> | null {
   const [kalam, setKalam] = useState<Kalam<J> | null>(null);
@@ -18,6 +20,25 @@ export function useKalam<J = unknown>(editor: EditorLike | null | undefined, opt
   return kalam;
 }
 
+/** Runs `deliver` urgently for a flush, else as a transition: the one place every React consumer gets that rule. */
+function delivered(delivery: Delivery, deliver: () => void) {
+  if (delivery.flushed) deliver();
+  else startTransition(deliver);
+}
+
+/**
+ * Subscribes `listener` to derived work for the component's lifetime. A scheduled delivery runs it inside
+ * startTransition (every state update it makes is a transition: React renders it in slices and a keystroke interrupts it);
+ * a flush runs it synchronously. `listener` may change between renders; the latest one is called.
+ */
+export function useKalamDerived<J>(kalam: Kalam<J> | null, listener: (snapshot: Snapshot<J>, delivery: Delivery) => void, options: { readonly selection?: boolean } = {}): void {
+  const latest = useRef(listener); latest.current = listener;
+  useEffect(() => {
+    if (!kalam) return;
+    return kalam.subscribe("derived", (snapshot, delivery) => delivered(delivery, () => latest.current(snapshot, delivery)), { selection: options.selection });
+  }, [kalam, options.selection]);
+}
+
 export function useKalamValue<J, T>(kalam: Kalam<J> | null, select: (snapshot: Snapshot<J>) => T, options: { readonly equal?: (a: T, b: T) => boolean; readonly selection?: boolean; readonly initial: T }): T {
   const latest = useRef({ select, equal: options.equal ?? Object.is });
   latest.current = { select, equal: options.equal ?? Object.is };
@@ -25,13 +46,13 @@ export function useKalamValue<J, T>(kalam: Kalam<J> | null, select: (snapshot: S
   const shown = useRef(value); shown.current = value;
   useEffect(() => {
     if (!kalam) return;
-    const deliver = (snapshot: Snapshot<J>) => {
+    const deliver = (snapshot: Snapshot<J>, delivery: Delivery) => {
       const next = latest.current.select(snapshot);
       if (latest.current.equal(shown.current, next)) return;
       shown.current = next;
-      startTransition(() => setValue(next));
+      delivered(delivery, () => setValue(next));
     };
-    deliver(kalam.snapshot());
+    deliver(kalam.snapshot(), { flushed: false });
     return kalam.subscribe("derived", deliver, { selection: options.selection });
   }, [kalam, options.selection]);
   return value;

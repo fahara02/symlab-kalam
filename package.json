@@ -1,6 +1,6 @@
 {
   "name": "kalam-editor",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Paint-first keystrokes for ProseMirror/TipTap editors: derived work deferred, coalesced and read once",
   "type": "module",
   "types": "./dist/index.d.ts",

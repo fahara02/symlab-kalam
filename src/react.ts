@@ -4,9 +4,11 @@
  * into the app's own state (a document's onChange): both run as derived work, after the paint, and a scheduled delivery
  * reaches React under startTransition, so the re-render it causes yields to the next keystroke instead of blocking it.
  * A flush (a save, a sign, a pick, a navigation) is delivered synchronously, so what it reads is the last keystroke.
+ * `useDraftStore` and `liftInto` do the same for a draft store (store.ts), which owns the lifted value outside React.
  */
-import { startTransition, useEffect, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createKalam, type Delivery, type EditorLike, type Kalam, type KalamOptions, type Snapshot } from "./kalam.js";
+import type { DraftReader, DraftStore } from "./store.js";
 
 export function useKalam<J = unknown>(editor: EditorLike | null | undefined, options?: KalamOptions<J>): Kalam<J> | null {
   const [kalam, setKalam] = useState<Kalam<J> | null>(null);
@@ -62,4 +64,39 @@ export function useKalamValue<J, T>(kalam: Kalam<J> | null, select: (snapshot: S
     return kalam.subscribe("derived", deliver, { selection: options.selection });
   }, [kalam, options.selection]);
   return value;
+}
+
+/**
+ * A derived listener that lifts into a draft store: a scheduled delivery runs inside startTransition (every React update
+ * the lift makes, the store's draw included, is a transition) and under the store's scheduled delivery; a flush runs it
+ * synchronously. The store's value is written at once either way, so what reads `store.get()` sees the last keystroke.
+ */
+export function liftInto<T, J>(store: DraftStore<T>, listener: (snapshot: Snapshot<J>, delivery: Delivery) => void): (snapshot: Snapshot<J>, delivery: Delivery) => void {
+  return inTransition<J>((snapshot, delivery) => store.within(delivery, () => listener(snapshot, delivery)));
+}
+
+/**
+ * Draws a draft store (or a view of it) in React: a scheduled change as a transition, a flushed one urgently. The value
+ * drawn may lag the store while a transition is on its way; anything that writes reads `store.get()`, never this.
+ */
+export function useDraftStore<T, U = T>(store: DraftReader<T>, select?: (value: T) => U): U {
+  const pick = (value: T) => (select ? select(value) : (value as unknown as U));
+  const latest = useRef(pick); latest.current = pick;
+  const [shown, setShown] = useState<{ store: DraftReader<T>; value: U }>(() => ({ store, value: pick(store.get()) }));
+  // What React last committed, and what it was last asked to draw: a flush redraws only what has not been committed.
+  const committed = useRef(shown.value), asked = useRef(shown.value);
+  useLayoutEffect(() => { committed.current = shown.value; });
+  useEffect(() => {
+    const draw = (value: T, delivery: Delivery) => {
+      const next = latest.current(value);
+      if (delivery.flushed ? Object.is(committed.current, next) && Object.is(asked.current, next) : Object.is(asked.current, next)) return;
+      asked.current = next;
+      const update = () => setShown({ store, value: next });
+      if (delivery.flushed) update(); else startTransition(update);
+    };
+    draw(store.get(), { flushed: true });
+    return store.subscribe(draw);
+  }, [store]);
+  // A different store is drawn from its own value at once, never from the previous store's.
+  return shown.store === store ? shown.value : pick(store.get());
 }

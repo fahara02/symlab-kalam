@@ -31,3 +31,30 @@ test("a key during a long derived re-render is not blocked: useKalamDerived deli
   assert.ok(urgent > 100, `the control proves the render is long enough to block a key (urgent ${urgent} ms)`);
   assert.ok(binding <= 50, `the key paints within 50 ms through the binding (binding ${binding} ms, urgent ${urgent} ms)`);
 });
+
+async function draftDuringLiftRender(mode) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<input id="key"><div id="root"></div>`);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate((m) => { window.mountDraft(m); window.keys = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) if (e.name === "keydown") window.keys.push(e.duration); }).observe({ type: "event", durationThreshold: 16 }); }, mode);
+    await page.waitForTimeout(1500);
+    await page.focus("#key");
+    await page.evaluate(() => window.change());
+    await page.waitForTimeout(120); // the lift is delivered; its slow render (a transition) is running
+    await page.keyboard.press("a");
+    // In the same window: the doctor types once more (lifted as a transition), the host is drawn urgently, and saves.
+    const save = await page.evaluate((m) => new Promise((resolve) => { window.change(); setTimeout(() => resolve(window.urgentDrawThenSave(m)), 70); }), mode);
+    await page.waitForTimeout(800);
+    return { key: Math.max(0, ...(await page.evaluate(() => window.keys))), ...save };
+  } finally { await browser.close(); }
+}
+
+test("the draft store: a key during a long lift render paints at once, and a save in that window reads the last keystroke (a mirrored ref tears)", async () => {
+  const store = await draftDuringLiftRender("store"), mirror = await draftDuringLiftRender("mirror");
+  console.log(`DRAFT-DURING-LIFT store key ${store.key} ms saved ${store.saved}/${store.typed}; mirror saved ${mirror.saved}/${mirror.typed}`);
+  assert.ok(mirror.saved < mirror.typed, `the control proves the window: a mirrored ref read after an urgent draw is stale (${mirror.saved}/${mirror.typed})`);
+  assert.equal(store.saved, store.typed, "the save reads the last keystroke from the store");
+  assert.ok(store.key <= 50, `the key paints within 50 ms during the lift's render (${store.key} ms)`);
+});

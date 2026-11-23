@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { undo, redo, history } from "@tiptap/pm/history";
-import { createKalam } from "../dist/index.js";
+import { createDraftStore, createKalam } from "../dist/index.js";
 
 const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*", toDOM: () => ["p", 0] }, text: {} } });
 
@@ -193,4 +193,72 @@ test("each derived delivery says how it came: scheduled after the paint, or a fl
   editor.type("a"); time.paint(); time.advance(50);
   editor.type("b"); kalam.flush();
   assert.deepEqual(seen, [["Rxa", false], ["Rxab", true]]);
+});
+
+// The draft store (store.ts): the lifted value lives outside React; get() is never older than the last keystroke lifted.
+test("a draft store's get() is the last set at once; a set inside a scheduled delivery is drawn as one, a flush redraws it once", () => {
+  const store = createDraftStore({ initial: "a" }), drawn = [];
+  store.subscribe((value, delivery) => drawn.push([value, delivery.flushed]));
+  store.set("b");
+  assert.equal(store.get(), "b");
+  store.within({ flushed: false }, () => { store.set((now) => `${now}c`); store.within({ flushed: true }, () => store.set("bcd")); });
+  assert.equal(store.get(), "bcd", "the value is written at once, whatever the delivery");
+  assert.deepEqual(drawn, [["b", true], ["bc", false], ["bcd", false]], "a nested delivery keeps the outer one");
+  store.flush(); store.flush();
+  assert.deepEqual(drawn.at(-1), ["bcd", true]);
+  assert.equal(drawn.length, 4, "flush redraws a scheduled draw once, and nothing when none is on its way");
+  store.set("bcd");
+  assert.equal(drawn.length, 4, "an unchanged value is not drawn again");
+});
+
+test("a store bound to Kalam lifts each delivery into get(); kalam.flush() lifts the last keystroke and flushes the store", () => {
+  const editor = editorOf(""), time = clock();
+  const kalam = createKalam(editor, { scheduler: time.scheduler });
+  const store = createDraftStore({ initial: "", kalam, lift: (_current, snapshot) => text(snapshot) }), drawn = [];
+  store.subscribe((value, delivery) => drawn.push([value, delivery.flushed]));
+  editor.type("ab"); time.paint(); time.advance(60);
+  assert.equal(store.get(), "ab");
+  assert.deepEqual(drawn, [["ab", false]], "a scheduled lift is drawn as scheduled");
+  editor.type("c");
+  assert.equal(store.get(), "ab", "not lifted before its paint");
+  const snapshot = kalam.flush();
+  assert.equal(text(snapshot), "abc");
+  assert.equal(store.get(), "abc", "a save that flushes first reads the last keystroke from the store");
+  assert.deepEqual(drawn.at(-1), ["abc", true]);
+  kalam.flush();
+  assert.equal(drawn.length, 2, "nothing pending: a second flush draws nothing");
+});
+
+test("kalam.flush() urgently redraws a store whose scheduled draw is still on its way; unbind and destroy stop it", () => {
+  const editor = editorOf(""), time = clock();
+  const kalam = createKalam(editor, { scheduler: time.scheduler });
+  const store = createDraftStore({ initial: "" }), drawn = [];
+  const unbind = store.bind(kalam, (_current, snapshot) => text(snapshot));
+  store.subscribe((value, delivery) => drawn.push([value, delivery.flushed]));
+  editor.type("x"); time.paint(); time.advance(60);
+  kalam.flush();
+  assert.deepEqual(drawn, [["x", false], ["x", true]], "the lifted value is drawn urgently at the flush");
+  unbind();
+  editor.type("y"); time.paint(); time.advance(60); kalam.flush();
+  assert.equal(store.get(), "x", "an unbound store is no longer lifted");
+  const other = createDraftStore({ initial: 0 });
+  other.within({ flushed: false }, () => other.set(1));
+  let flushed = 0; other.subscribe((_value, delivery) => { if (delivery.flushed) flushed += 1; });
+  kalam.bindStore(other); kalam.destroy(); kalam.flush();
+  assert.equal(flushed, 0, "a destroyed Kalam flushes no store");
+});
+
+test("a view reads select(get()) computed once per value, and is drawn with the store's delivery", () => {
+  const store = createDraftStore({ initial: { words: "a" } });
+  let selects = 0;
+  const view = store.view((value) => { selects += 1; return value.words.toUpperCase(); });
+  assert.equal(view.get(), "A"); assert.equal(view.get(), "A");
+  assert.equal(selects, 1);
+  const drawn = [];
+  view.subscribe((value, delivery) => drawn.push([value, delivery.flushed]));
+  store.within({ flushed: false }, () => store.set({ words: "ab" }));
+  assert.equal(view.get(), "AB");
+  view.flush();
+  assert.deepEqual(drawn, [["AB", false], ["AB", true]]);
+  assert.equal(selects, 2);
 });

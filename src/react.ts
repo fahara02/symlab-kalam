@@ -76,20 +76,23 @@ export function liftInto<T, J>(store: DraftStore<T>, listener: (snapshot: Snapsh
 }
 
 /**
- * Draws a draft store (or a view of it) in React: a scheduled change as a transition, a flushed one urgently. The value
- * drawn may lag the store while a transition is on its way; anything that writes reads `store.get()`, never this.
+ * Draws a draft store (or a view of it), or one slice of it (`select`, compared with `equal`), in React: a scheduled
+ * change as a transition, a flushed one urgently, and nothing when the slice is unchanged. The value drawn may lag the
+ * store while a transition is on its way (a render shows the slice as it is then); anything that writes reads
+ * `store.get()`, never this.
  */
-export function useDraftStore<T, U = T>(store: DraftReader<T>, select?: (value: T) => U): U {
+export function useDraftStore<T, U = T>(store: DraftReader<T>, select?: (value: T) => U, equal: (a: U, b: U) => boolean = Object.is): U {
   const pick = (value: T) => (select ? select(value) : (value as unknown as U));
-  const latest = useRef(pick); latest.current = pick;
+  const latest = useRef({ pick, equal }); latest.current = { pick, equal };
   const [shown, setShown] = useState<{ store: DraftReader<T>; value: U }>(() => ({ store, value: pick(store.get()) }));
   // What React last committed, and what it was last asked to draw: a flush redraws only what has not been committed.
   const committed = useRef(shown.value), asked = useRef(shown.value);
   useLayoutEffect(() => { committed.current = shown.value; });
   useEffect(() => {
     const draw = (value: T, delivery: Delivery) => {
-      const next = latest.current(value);
-      if (delivery.flushed ? Object.is(committed.current, next) && Object.is(asked.current, next) : Object.is(asked.current, next)) return;
+      const { pick: read, equal: same } = latest.current, next = read(value);
+      // A slice equal to what was asked for redraws nothing: a keystroke elsewhere in the draft leaves this component alone.
+      if (delivery.flushed ? same(committed.current, next) && same(asked.current, next) : same(asked.current, next)) return;
       asked.current = next;
       const update = () => setShown({ store, value: next });
       if (delivery.flushed) update(); else startTransition(update);
@@ -97,6 +100,9 @@ export function useDraftStore<T, U = T>(store: DraftReader<T>, select?: (value: 
     draw(store.get(), { flushed: true });
     return store.subscribe(draw);
   }, [store]);
-  // A different store is drawn from its own value at once, never from the previous store's.
-  return shown.store === store ? shown.value : pick(store.get());
+  // A render (whatever caused it) shows the slice as it is now, so a selector that changed with the props (a line by id) is
+  // never answered from the old one; an equal slice is the object already drawn, so identity holds for memo boundaries.
+  // Reading here is for display only: nothing that writes reads a rendered value.
+  const now = pick(store.get());
+  return shown.store === store && equal(shown.value, now) ? shown.value : now;
 }

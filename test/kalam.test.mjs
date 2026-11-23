@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Schema } from "@tiptap/pm/model";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
 import { undo, redo, history } from "@tiptap/pm/history";
-import { createDraftStore, createKalam } from "../dist/index.js";
+import { createDraftStore, createKalam, shareEqual } from "../dist/index.js";
 
 const schema = new Schema({ nodes: { doc: { content: "paragraph+" }, paragraph: { content: "text*", toDOM: () => ["p", 0] }, text: {} } });
 
@@ -261,4 +261,20 @@ test("a view reads select(get()) computed once per value, and is drawn with the 
   view.flush();
   assert.deepEqual(drawn, [["AB", false], ["AB", true]]);
   assert.equal(selects, 2);
+});
+
+test("shareEqual keeps the identity of every part a change did not touch; an atomic key is taken whole", () => {
+  const before = { advice: "rest", lines: [{ id: "a", dose: "1" }, { id: "b", dose: "2" }], vitals: { bp: "120/80" }, document: { type: "doc" } };
+  const after = { advice: "rest well", lines: [{ id: "a", dose: "1" }, { id: "b", dose: "3" }], vitals: { bp: "120/80" }, document: { type: "doc" } };
+  const shared = shareEqual(before, after, { atomic: (key) => key === "document" });
+  assert.deepEqual(shared, after);
+  assert.equal(shared.vitals, before.vitals, "an untouched section keeps its identity");
+  assert.equal(shared.lines[0], before.lines[0], "an untouched line keeps its identity");
+  assert.notEqual(shared.lines[1], before.lines[1]);
+  assert.equal(shared.document, after.document, "an atomic key is the new value, not walked");
+  assert.equal(shareEqual(before, structuredClone(before)), before, "an equal value is the previous value");
+  const store = createDraftStore({ initial: before, share: (current, next) => shareEqual(current, next) });
+  let draws = 0; store.subscribe(() => { draws += 1; });
+  store.set(structuredClone(before));
+  assert.equal(draws, 0, "a set equal to the value now draws nothing");
 });

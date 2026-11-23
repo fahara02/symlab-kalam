@@ -26,6 +26,12 @@ function delivered(delivery: Delivery, deliver: () => void) {
   else startTransition(deliver);
 }
 
+/** A derived listener under the binding's rule, for a subscription made where a hook cannot be (the effect that creates
+ * Kalam itself): scheduled deliveries run inside startTransition, a flush synchronously. */
+export function inTransition<J>(listener: (snapshot: Snapshot<J>, delivery: Delivery) => void): (snapshot: Snapshot<J>, delivery: Delivery) => void {
+  return (snapshot, delivery) => delivered(delivery, () => listener(snapshot, delivery));
+}
+
 /**
  * Subscribes `listener` to derived work for the component's lifetime. A scheduled delivery runs it inside
  * startTransition (every state update it makes is a transition: React renders it in slices and a keystroke interrupts it);
@@ -35,7 +41,7 @@ export function useKalamDerived<J>(kalam: Kalam<J> | null, listener: (snapshot: 
   const latest = useRef(listener); latest.current = listener;
   useEffect(() => {
     if (!kalam) return;
-    return kalam.subscribe("derived", (snapshot, delivery) => delivered(delivery, () => latest.current(snapshot, delivery)), { selection: options.selection });
+    return kalam.subscribe("derived", inTransition<J>((snapshot, delivery) => latest.current(snapshot, delivery)), { selection: options.selection });
   }, [kalam, options.selection]);
 }
 

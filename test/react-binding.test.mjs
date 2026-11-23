@@ -58,3 +58,21 @@ test("the draft store: a key during a long lift render paints at once, and a sav
   assert.equal(store.saved, store.typed, "the save reads the last keystroke from the store");
   assert.ok(store.key <= 50, `the key paints within 50 ms during the lift's render (${store.key} ms)`);
 });
+
+test("slices: a change to one field redraws only that field's component, never the shell or the other fields", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<div id="root"></div>`);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => window.mountSlices());
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => ({ ...window.renders }));
+    await page.evaluate(() => window.typeAdvice("rest well"));
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => ({ ...window.renders }));
+    const delta = Object.fromEntries(Object.keys(after).map((key) => [key, after[key] - before[key]]));
+    console.log(`SLICE-RENDERS ${JSON.stringify(delta)}`);
+    assert.deepEqual(delta, { shell: 0, advice: 1, complaints: 0, lineA: 0 });
+  } finally { await browser.close(); }
+});

@@ -40,7 +40,41 @@ export interface DraftStoreOptions<T, J = unknown> {
   /** Bound at creation (see `bind`). */
   readonly kalam?: Kalam<J>;
   readonly lift?: (current: T, snapshot: Snapshot<J>) => T;
+  /** Applied to every set: `share(current, next)`. With `shareEqual`, a part equal to the current one keeps its identity,
+   *  so a slice selector compared by identity skips what a keystroke did not change. */
+  readonly share?: (current: T, next: T) => T;
 }
+
+/**
+ * Structural sharing: answers `next`, except that every part deeply equal to the same part of `previous` is the previous
+ * object (all of it, when nothing changed). Plain objects and arrays are walked (arrays by index); anything else is
+ * compared with Object.is. A key `atomic` answers true for is never walked: its value is taken from `next` whole.
+ */
+export function shareEqual<T>(previous: T, next: T, options: { readonly atomic?: (key: string) => boolean } = {}): T {
+  const walk = (before: unknown, after: unknown, depth: number): unknown => {
+    if (Object.is(before, after)) return before;
+    if (Array.isArray(before) && Array.isArray(after)) {
+      let same = before.length === after.length;
+      const out = after.map((item, index) => { const kept = walk(before[index], item, depth + 1); if (!Object.is(kept, before[index])) same = false; return kept; });
+      return same ? before : out;
+    }
+    if (plain(before) && plain(after)) {
+      const keys = Object.keys(after);
+      let same = keys.length === Object.keys(before).length;
+      const out: Record<string, unknown> = {};
+      for (const key of keys) {
+        const kept = depth === 0 && options.atomic?.(key) ? after[key] : walk(before[key], after[key], depth + 1);
+        if (!Object.is(kept, before[key]) || !(key in before)) same = false;
+        out[key] = kept;
+      }
+      return same ? before : out;
+    }
+    return after;
+  };
+  return walk(previous, next, 0) as T;
+}
+const plain = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 const FLUSHED: Delivery = Object.freeze({ flushed: true });
 
@@ -54,7 +88,8 @@ export function createDraftStore<T, J = unknown>(options: DraftStoreOptions<T, J
   const store: DraftStore<T> = {
     get: () => value,
     set(next) {
-      const resolved = typeof next === "function" ? (next as (current: T) => T)(value) : next;
+      const given = typeof next === "function" ? (next as (current: T) => T)(value) : next;
+      const resolved = options.share ? options.share(value, given) : given;
       if (Object.is(resolved, value)) return;
       value = resolved;
       notify(delivery ?? FLUSHED);

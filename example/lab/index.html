@@ -3,346 +3,145 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Kalam Lab - Paint-First Editor Scheduling</title>
+    <title>The Late Edition: a Symlab Kalam lab</title>
     <meta
       name="description"
-      content="A guided teaching lab for Symlab Kalam: keystrokes paint first, derived work is coalesced after the paint frame, snapshots are shared and flush makes saves carry the last keystroke."
+      content="Type a newspaper story while three presses typeset it live. Symlab Kalam keeps the heavy work out of the keystroke; switch it off and feel the difference."
     />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="./assets/logo.png" />
     <link rel="stylesheet" href="styles.css" />
     <script type="module" src="./app.js"></script>
   </head>
-  <body>
-    <header class="topbar">
-      <a class="brand" href="#top" aria-label="Kalam Lab home">
-        <img src="./assets/logo.png" alt="" width="40" height="40" />
-        <span>
-          <strong>Kalam Lab</strong>
-          <small>Symlab &middot; editor scheduling lesson</small>
-        </span>
-      </a>
-      <nav class="topnav" aria-label="Lesson chapters">
-        <a href="#lab"><span>01</span> Try</a>
-        <a href="#how"><span>02</span> Understand</a>
-        <a href="#inspect"><span>03</span> Inspect</a>
-        <a href="#proof"><span>04</span> Proof</a>
-        <a class="repo-link" href="https://github.com/fahara02/symlab-kalam" target="_blank" rel="noreferrer">Source &nearr;</a>
+  <body data-mode="kalam">
+    <header class="masthead">
+      <a class="home" href="https://github.com/fahara02/symlab-kalam">Symlab Kalam</a>
+      <nav aria-label="Project">
+        <a href="https://github.com/fahara02/symlab-kalam#readme">Guide</a>
+        <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam">npm</a>
+        <a href="https://fahara02.github.io/Symlab/">The Symlab game</a>
       </nav>
     </header>
 
-    <main id="top">
-      <section class="intro">
-        <div class="intro-copy">
-          <p class="eyebrow">Symlab Kalam &middot; paint-first editor scheduling</p>
-          <h1>Type. Paint.<br /><em>Then think.</em></h1>
-          <p class="lead">
-            <strong>Kalam</strong> keeps every keystroke on the browser's paint path. Word counts, text indexes, React
-            state and draft previews are <b>derived work</b>: they wait until after the paint frame, coalesce a typing
-            burst into one run and share a single frozen snapshot. A save calls <code>flush()</code> first, so it always
-            carries the last keystroke.
+    <main>
+      <section class="newsroom" aria-label="The newsroom">
+        <div class="desk">
+          <h1>Type. Paint. Then&nbsp;print.</h1>
+          <p>
+            You write the copy. Three presses set it in type, trying every size until it fits the page. That is too much
+            work for one keystroke, so Kalam makes them wait until your letter is on screen.
           </p>
-          <p class="intro-meta">
-            <span>Zero runtime dependencies</span>
-            <span>Optional React 18+ peer</span>
-            <span>Quiet gap 50 ms</span>
-            <span>Deadline 150 ms</span>
+
+          <fieldset class="modes">
+            <legend>Run the presses</legend>
+            <label
+              ><input type="radio" name="mode" value="kalam" checked /><span>after the paint, with Kalam</span></label
+            >
+            <label><input type="radio" name="mode" value="plain" /><span>inside the keystroke</span></label>
+          </fieldset>
+
+          <div class="sheet">
+            <div class="sheet-head"><span>Your copy</span><span id="count">0 keystrokes, 0 press runs</span></div>
+            <div id="copy"></div>
+          </div>
+
+          <div class="actions">
+            <button id="file" class="ink" type="button">File the story <kbd>Ctrl+Enter</kbd></button>
+            <button id="jam" type="button" aria-pressed="false">Jam the tabloid press</button>
+          </div>
+          <p id="wire" class="wire" role="status">Type anywhere in the copy. The page follows when you pause.</p>
+        </div>
+
+        <figure class="page">
+          <canvas id="broadsheet" role="img" aria-label="Broadsheet front page set from your copy"></canvas>
+          <figcaption><b>Broadsheet</b> <span id="note-0"></span></figcaption>
+        </figure>
+
+        <div class="small-pages">
+          <figure class="page" id="tabloid-frame">
+            <canvas id="tabloid" role="img" aria-label="Tabloid front page set from your copy"></canvas>
+            <figcaption><b>Tabloid</b> <span id="note-1"></span></figcaption>
+          </figure>
+          <figure class="page">
+            <canvas id="pocket" role="img" aria-label="Pocket edition set from your copy"></canvas>
+            <figcaption><b>Pocket</b> <span id="note-2"></span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="proof" aria-labelledby="proof-title">
+        <div class="proof-head">
+          <h2 id="proof-title">Every key you press, measured</h2>
+          <button id="race" class="ink" type="button">Time it both ways</button>
+        </div>
+        <p id="verdict" class="verdict" role="status">
+          Type, and each key adds a column. Or let a typist add a line at 150 words a minute, first without Kalam and
+          then with it. That takes about 15 seconds.
+        </p>
+        <canvas
+          id="tape"
+          role="img"
+          aria-label="One column per keystroke: the wait until the letter was painted above the line, press time below it"
+        ></canvas>
+        <ul class="key">
+          <li><i class="c"></i>wait for the letter, with Kalam</li>
+          <li><i class="k"></i>wait for the letter, without</li>
+          <li><i class="m"></i>time on the presses</li>
+          <li><i class="y"></i>presses run by filing</li>
+        </ul>
+      </section>
+
+      <section class="pair" aria-label="Timing">
+        <div>
+          <h2>Your last keystroke, to scale</h2>
+          <p id="trace-text">Press a key in the copy to see where its time went.</p>
+          <div id="trace" class="trace" aria-hidden="true"></div>
+        </div>
+        <div class="timing">
+          <h2>When do the presses start?</h2>
+          <label>
+            <span>After a pause of <output id="quiet-out" for="quiet">50 ms</output></span>
+            <input id="quiet" type="range" min="0" max="1000" step="10" value="50" />
+          </label>
+          <label>
+            <span>If you never pause, after <output id="deadline-out" for="deadline">150 ms</output></span>
+            <input id="deadline" type="range" min="50" max="3000" step="50" value="150" />
+          </label>
+          <p>
+            Set both to a second or more, type, and file before the page catches up. <code>flush()</code> runs the
+            presses at once, so the filed story has your last letter.
           </p>
         </div>
-        <pre class="rule-shape"><code>createKalam(editor, { quietMs: 50, deadlineMs: 150 })
-  .subscribe("derived", (snapshot, delivery) =&gt; ...)
-  .flush() // save, sign, pick or navigate with latest text</code></pre>
       </section>
 
-      <section class="chapter" id="lab">
-        <div class="chapter-head">
-          <span class="chapter-no">01</span>
-          <div>
-            <p class="eyebrow">Try it</p>
-            <h2>Type a note and watch the lanes split</h2>
-            <p>Type directly in the prescription note or run the demo. The paint lane reacts immediately; derived work settles after paint.</p>
-          </div>
+      <section class="pair" aria-label="Using Kalam">
+        <div>
+          <h2>What this page is running</h2>
+          <pre><code id="code"></code></pre>
         </div>
-
-        <ol class="try-strip">
-          <li><span>1</span>Type in the note or press <b>Run typing demo</b>.</li>
-          <li><span>2</span>Watch many edits collapse into fewer derived runs.</li>
-          <li><span>3</span>Press <b>Flush &amp; save</b> mid-burst.</li>
-          <li><span>4</span>Change the quiet gap, deadline or work weight.</li>
-        </ol>
-
-        <div class="workspace">
-          <div class="studio-card">
-            <div class="studio-bar">
-              <div>
-                <p class="eyebrow">Live workspace</p>
-                <h3>Prescription note</h3>
-              </div>
-              <span class="status-pill" id="status-pill" data-state="settled">settled</span>
-            </div>
-
-            <div class="paper-wrap">
-              <label class="sr-only" for="editor">Prescription note</label>
-              <textarea id="editor" spellcheck="false" autocomplete="off" rows="9"></textarea>
-              <div class="paper-footer">
-                <span id="paper-count">0 characters</span>
-                <span>Document Studio mock</span>
-              </div>
-            </div>
-
-            <div class="toolbar-row">
-              <button id="demo-btn" class="btn primary" type="button">Run typing demo</button>
-              <button id="flush-btn" class="btn accent" type="button">Flush &amp; save</button>
-              <button id="clear-btn" class="btn ghost" type="button">Clear</button>
-              <span class="save-note" id="save-note">No save yet.</span>
-            </div>
-
-            <div class="options-row">
-              <label class="slider">
-                <span>Quiet gap <output id="quiet-output">50 ms</output></span>
-                <input id="quiet-slider" type="range" min="0" max="150" step="10" value="50" />
-              </label>
-              <label class="slider">
-                <span>Deadline <output id="deadline-output">150 ms</output></span>
-                <input id="deadline-slider" type="range" min="50" max="400" step="10" value="150" />
-              </label>
-              <label class="slider">
-                <span>Derived weight <output id="weight-output">1&times;</output></span>
-                <input id="weight-slider" type="range" min="1" max="8" step="1" value="1" />
-              </label>
-            </div>
-          </div>
-
-          <div class="side-stack">
-            <article class="panel explanation" id="explanation" data-tone="idle" aria-live="polite">
-              <p class="eyebrow">What just happened</p>
-              <h3 id="explain-title">Ready for your first keystroke.</h3>
-              <p id="explain-body">
-                Start typing or run the demo. The paint lane updates in the transaction; the derived lane waits for the
-                paint frame and quiet gap, then delivers one shared snapshot.
-              </p>
-              <dl class="event-facts">
-                <div><dt>Latest event</dt><dd id="fact-event">&mdash;</dd></div>
-                <div><dt>Revision</dt><dd id="fact-revision">0</dd></div>
-                <div><dt>Words</dt><dd id="fact-words">&mdash;</dd></div>
-                <div><dt>Delivery</dt><dd id="fact-delivery">&mdash;</dd></div>
-              </dl>
-            </article>
-
-            <article class="panel code-panel">
-              <div class="panel-head">
-                <div>
-                  <p class="eyebrow">The code behind this page</p>
-                  <h3>Same pipeline, readable</h3>
-                </div>
-                <button class="copy-btn" id="copy-code" type="button">Copy</button>
-              </div>
-              <pre class="code" id="live-code"></pre>
-            </article>
-          </div>
-        </div>
-
-        <div class="stats-grid" aria-label="Live Kalam statistics">
-          <article class="stat-card">
-            <p class="stat-label">Edits</p>
-            <p class="stat-value" id="stat-edits">0</p>
-            <p class="stat-note">document transactions</p>
-          </article>
-          <article class="stat-card">
-            <p class="stat-label">Paint calls</p>
-            <p class="stat-value" id="stat-paint">0</p>
-            <p class="stat-note">synchronous in transaction</p>
-          </article>
-          <article class="stat-card">
-            <p class="stat-label">Derived runs</p>
-            <p class="stat-value" id="stat-derived">0</p>
-            <p class="stat-note">coalesced batches</p>
-          </article>
-          <article class="stat-card">
-            <p class="stat-label">Coalesced</p>
-            <p class="stat-value" id="stat-coalesced">0</p>
-            <p class="stat-note">edits avoided</p>
-          </article>
-          <article class="stat-card">
-            <p class="stat-label">Last edit &rarr; derived</p>
-            <p class="stat-value" id="stat-latency">&mdash;</p>
-            <p class="stat-note">after paint + quiet gap</p>
-          </article>
-          <article class="stat-card">
-            <p class="stat-label">Last flush</p>
-            <p class="stat-value" id="stat-flush">&mdash;</p>
-            <p class="stat-note">synchronous save settle</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="chapter" id="how">
-        <div class="chapter-head">
-          <span class="chapter-no">02</span>
-          <div>
-            <p class="eyebrow">Understand</p>
-            <h2>Two lanes: paint now, derive after the frame</h2>
-            <p>A transaction runs synchronous paint subscribers immediately. After the browser paints, a quiet gap (capped by the deadline) runs each due derived subscriber once with the latest revision.</p>
-          </div>
-        </div>
-
-        <article class="card lanes-card">
-          <div class="lane-flow" aria-label="Kalam timeline">
-            <div class="lane-step"><span class="step-num">1</span><strong>Keystroke / transaction</strong><small>ProseMirror applies the doc</small></div>
-            <span class="step-arrow" aria-hidden="true">&rarr;</span>
-            <div class="lane-step paint"><span class="step-num">2</span><strong>Paint lane</strong><small>sync; rare, lightweight</small></div>
-            <span class="step-arrow" aria-hidden="true">&rarr;</span>
-            <div class="lane-step browser"><span class="step-num">3</span><strong>Browser paints</strong><small>next animation frame</small></div>
-            <span class="step-arrow" aria-hidden="true">&rarr;</span>
-            <div class="lane-step gap"><span class="step-num">4</span><strong>Quiet gap / deadline</strong><small>coalesce a typing burst</small></div>
-            <span class="step-arrow" aria-hidden="true">&rarr;</span>
-            <div class="lane-step derived"><span class="step-num">5</span><strong>Derived lane</strong><small>one frozen snapshot shared</small></div>
-          </div>
-          <div class="lane-notes">
-            <div><b>Paint lane:</b> runs inside the transaction, before the browser draws. Keep it tiny; never walk the document here.</div>
-            <div><b>Derived lane:</b> runs after paint from one JSON read and one memo map per revision. React updates arrive under <code>startTransition</code>.</div>
-            <div><b>Flush:</b> a save, sign, pick or navigation calls <code>flush()</code>, settling derived work and bound stores synchronously.</div>
-          </div>
-        </article>
-
-        <div class="how-grid">
-          <article class="card">
-            <p class="eyebrow">What happens on one keystroke</p>
-            <h3>The rule, readable</h3>
-            <ol class="steps">
-              <li><b>Transaction:</b> the editor applies the keystroke and updates the DOM; paint subscribers run here and return quickly.</li>
-              <li><b>Frame:</b> Kalam schedules derived work after the next animation frame, once the browser paints.</li>
-              <li><b>Quiet gap:</b> the gap restarts while typing continues, but never past <code>deadlineMs</code>, so derived state cannot lag forever.</li>
-              <li><b>One snapshot:</b> all due subscribers receive the same frozen snapshot and share <code>snapshot.memo(key, ...)</code>.</li>
-              <li><b>Flush:</b> a save calls <code>flush()</code>, cancels timers, delivers pending derived work synchronously and flushes bound stores.</li>
-            </ol>
-          </article>
-
-          <article class="card timeline-card">
-            <div class="card-head-row">
-              <div>
-                <p class="eyebrow">Delivery pulse</p>
-                <h3>Watch a burst collapse</h3>
-                <p class="card-sub">Recent events over ~2.5 seconds. Dots mark edits, paint calls, derived deliveries and flushes.</p>
-              </div>
-              <div class="legend" aria-label="Timeline legend">
-                <span><i class="dot edit"></i>edit</span>
-                <span><i class="dot paint"></i>paint</span>
-                <span><i class="dot derived"></i>derived</span>
-                <span><i class="dot flush"></i>flush</span>
-              </div>
-            </div>
-            <canvas id="timeline" width="1080" height="150" aria-label="Recent Kalam event timeline"></canvas>
-          </article>
-        </div>
-      </section>
-
-      <section class="chapter" id="inspect">
-        <div class="chapter-head">
-          <span class="chapter-no">03</span>
-          <div>
-            <p class="eyebrow">Inspect</p>
-            <h2>Inspect the shared revision and draft store</h2>
-            <p>The derived lane updates these panels from one frozen snapshot; every edit, paint call, derived batch and flush is logged.</p>
-          </div>
-        </div>
-
-        <div class="inspect-grid">
-          <div class="inspect-stack">
-            <article class="card snapshot-card">
-              <p class="eyebrow">Shared snapshot</p>
-              <h3>One revision, frozen once</h3>
-              <div class="snapshot-grid">
-                <div><span>Revision</span><strong id="snap-revision">0</strong></div>
-                <div><span>Words</span><strong id="snap-words">0</strong></div>
-                <div><span>Characters</span><strong id="snap-chars">0</strong></div>
-                <div><span>Lines</span><strong id="snap-lines">0</strong></div>
-                <div><span>JSON reads</span><strong id="snap-reads">0</strong></div>
-                <div><span>Memo computes</span><strong id="snap-memos">0</strong></div>
-              </div>
-              <p class="snapshot-note" id="snapshot-note">Frozen shell, selection, plain JSON and plain memo values.</p>
-            </article>
-
-            <article class="card draft-card">
-              <p class="eyebrow">Draft store</p>
-              <h3>Authoritative outside React</h3>
-              <div class="draft-box">
-                <p class="draft-value" id="draft-text">Patient reports ...</p>
-                <div class="draft-meta">
-                  <span>Store text: <b id="draft-count">0</b> chars</span>
-                  <span>Editor text: <b id="editor-count">0</b> chars</span>
-                  <span>Draw state: <b id="draft-state">urgent</b></span>
-                </div>
-              </div>
-              <p class="draft-note">Derived lifts update the store; <code>flush()</code> settles both Kalam and bound stores before a save.</p>
-            </article>
-          </div>
-
-          <article class="card event-card">
-            <p class="eyebrow">Event log</p>
-            <h3>Every step, newest first</h3>
-            <ol id="event-log" class="log">
-              <li class="log-empty">Events will appear here.</li>
-            </ol>
-          </article>
-        </div>
-      </section>
-
-      <section class="chapter" id="proof">
-        <div class="chapter-head">
-          <span class="chapter-no">04</span>
-          <div>
-            <p class="eyebrow">Proof</p>
-            <h2>Guarantees and measured speed</h2>
-            <p>The same six guarantees as every Symlab library, plus portable benchmarks you can rerun with <code>npm run bench</code>.</p>
-          </div>
-        </div>
-
-        <div class="proof-grid">
-          <article class="card">
-            <p class="eyebrow">The Symlab six guarantees</p>
-            <h3>What Kalam 1.0 promises</h3>
-            <div class="guarantee-grid">
-              <div class="guarantee"><span>01</span><h4>Nothing throws</h4><p>Boundary mistakes raise branded <code>KalamError</code> (<code>isKalamError</code>); callback, host and scheduler faults are contained through <code>onFailure</code>.</p></div>
-              <div class="guarantee"><span>02</span><h4>Always keeps working</h4><p>The next transaction and <code>flush()</code> run normally; a failing injected scheduler falls back to the browser scheduler.</p></div>
-              <div class="guarantee"><span>03</span><h4>Action faults don't halt</h4><p>Throwing paint, derived and store listeners are reported while sibling listeners and store flushes continue.</p></div>
-              <div class="guarantee"><span>04</span><h4>Atomic</h4><p>One frozen snapshot, selection, plain JSON and memo set per revision; a failed <code>store.set</code> leaves the previous value intact.</p></div>
-              <div class="guarantee"><span>05</span><h4>Idempotent</h4><p><code>flush()</code>, <code>destroy()</code>, unsubscribe and unbind are safe to repeat; reentrant flush cannot double-deliver.</p></div>
-              <div class="guarantee"><span>06</span><h4>One step at a time</h4><p>Derived delivery is single-flight; a transaction dispatched during delivery waits for its own paint frame.</p></div>
-            </div>
-            <p class="card-footnote">Attack tests live under <code>test/guarantees/</code> in the Kalam repository.</p>
-          </article>
-
-          <article class="card">
-            <p class="eyebrow">Measured on Node v24.14.0 &middot; win32 x64</p>
-            <h3>Benchmarks</h3>
-            <table class="data-table">
-              <thead>
-                <tr><th>Benchmark</th><th>Result</th><th>Approx.</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>Draft store set (unchanged slice)</td><td>6,724,181 ops/s</td><td>~149 ns/op</td></tr>
-                <tr><td>Draft store set (changed)</td><td>8,758,715 ops/s</td><td>~114 ns/op</td></tr>
-                <tr><td><code>shareEqual</code> on 100-line draft</td><td>27,954 ops/s</td><td>~35.8 &micro;s/op</td></tr>
-                <tr><td>Derived delivery, 10 subscribers</td><td>274,202 batches/s</td><td>~3.65 &micro;s/batch</td></tr>
-                <tr><td>Memoized snapshot read</td><td>81,671,989 ops/s</td><td>~12.2 ns/op</td></tr>
-                <tr><td>Memory: 10,000 draft stores</td><td>8.4 MB heap delta</td><td>~0.86 KB/store</td></tr>
-              </tbody>
-            </table>
-            <p class="card-footnote">Derived delivery uses the injected virtual scheduler; browser paint is not included.</p>
-          </article>
+        <div class="advice">
+          <h2>Is it for you?</h2>
+          <p>
+            <b>Yes,</b> if your ProseMirror or TipTap editor feeds an outline, a preview, a validator or React state,
+            and typing has started to feel heavy.
+          </p>
+          <p>
+            <b>No,</b> if the document is short and little listens to it. A plain <code>on("transaction")</code> is fine
+            until it isn’t.
+          </p>
+          <p>
+            <b>It will not</b> make the presses faster. While a slow subscriber runs, the page still waits for it. Kalam
+            only chooses the moment.
+          </p>
+          <pre><code>npm install @fhr-den/symlab-kalam</code></pre>
         </div>
       </section>
     </main>
 
-    <footer class="footer">
-      <span>Zero runtime dependencies. Optional React peer. One editor contract: <code>@fhr-den/symlab-kalam</code>.</span>
-      <span>
-        <a href="https://github.com/fahara02/symlab-kalam#readme" target="_blank" rel="noreferrer">Read the guide</a>
-        &middot;
-        <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam" target="_blank" rel="noreferrer">npm</a>
-        &middot;
-        <a href="https://github.com/fahara02/Symlab" target="_blank" rel="noreferrer">Symlab</a>
-      </span>
+    <footer>
+      <p>
+        The editor is TipTap. The type is set by whole paragraphs, after Knuth and Plass, in this page. Holm Quay, its
+        clock and the jackdaw are invented.
+      </p>
     </footer>
   </body>
 </html>

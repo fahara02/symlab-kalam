@@ -1,236 +1,190 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Symlab Kalam" width="240" />
+  <img src="assets/logo.png" alt="Symlab Kalam" width="200" />
 </p>
 
 <h1 align="center">Symlab Kalam</h1>
 
-<p align="center">
-  <strong>Paint-first keystroke scheduling for ProseMirror/TipTap editors.</strong>
-</p>
+<p align="center"><strong>Your editor paints the letter first. Everything else waits its turn.</strong></p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam"><img src="https://img.shields.io/npm/v/@fhr-den/symlab-kalam?style=for-the-badge&color=0bb5e0" alt="npm version" /></a>
-  <a href="https://fahara02.github.io/symlab-kalam/"><img src="https://img.shields.io/badge/lab-live-0f2f56?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Kalam lab" /></a>
-  <img src="https://img.shields.io/badge/prosemirror%20%2F%20tiptap-3.31-0f2f56?style=for-the-badge" alt="ProseMirror / TipTap" />
-  <img src="https://img.shields.io/badge/runtime%20dependencies-0-0bb5e0?style=for-the-badge" alt="Zero runtime dependencies" />
-  <img src="https://img.shields.io/badge/React-optional%20peer-0f2f56?style=for-the-badge&logo=react&logoColor=white" alt="Optional React peer" />
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f2f56?style=for-the-badge" alt="MIT license" /></a>
+  <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam"><img src="https://img.shields.io/npm/v/@fhr-den/symlab-kalam?color=0086b3" alt="npm version" /></a>
+  <a href="https://fahara02.github.io/symlab-kalam/"><img src="https://img.shields.io/badge/lab-The%20Late%20Edition-c9186a" alt="Live lab: The Late Edition" /></a>
+  <img src="https://img.shields.io/badge/runtime%20dependencies-0-17191a" alt="No runtime dependencies" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-17191a" alt="MIT license" /></a>
 </p>
 
-> **Type. Paint. Then think.** `@fhr-den/symlab-kalam` is a small TypeScript library for paint-first editors built on
-> ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as
-> document snapshots and React state updates.
+You add a word count to your TipTap editor. Then an outline, a validator, a live preview. Each one listens for
+changes, each one reads the whole document, and one day typing feels like wading.
 
-## 🎨 See it live
+The work is not wrong. It is running at the wrong moment: between the key and the letter. Kalam moves it to just after
+the letter is on screen, runs it once for a burst of typing instead of once per key, and gives every listener the same
+single read of the document.
+
+## The Late Edition
 
 <a href="https://fahara02.github.io/symlab-kalam/">
-  <img src="assets/lab-preview.jpg" alt="Kalam Lab — live editor scheduling with paint and derived lanes" width="100%" />
+  <img src="assets/lab-preview.jpg" alt="The Late Edition: copy typed on yellow paper on the left, typeset live as a broadsheet, a tabloid and a pocket edition on the right" width="100%" />
 </a>
 
-<p align="center"><sub><strong><a href="https://fahara02.github.io/symlab-kalam/">Open the Kalam Lab ↗</a></strong> — type in a live prescription note and watch the paint lane react instantly while derived work collapses into fewer runs.</sub></p>
+**[Open the lab](https://fahara02.github.io/symlab-kalam/)** and write for a newspaper. Three presses typeset your story
+as you type, trying every type size until it fits the page. That is about 20 to 40 ms of honest work, far too much for
+one keystroke. Then:
 
-### At a glance
+- **Switch Kalam off** and feel the same presses run inside each key.
+- **Press “Time it both ways.”** A typist adds one line at 150 words a minute, twice. In headless Chromium on the
+  author's laptop, a letter typically took 272 ms to appear without Kalam and 33 ms with it. The page measures yours.
+- **Jam a press.** It throws; the other two still print.
+- **File the story in mid-sentence.** `flush()` makes the page catch up before the copy leaves.
 
-- ⚡ **Paint first.** Paint subscribers run synchronously inside the transaction; keep them tiny and never walk the document there.
-- 🧩 **Derived work coalesces.** Typing bursts collapse into one derived run after paint, bounded by `quietMs` and `deadlineMs`.
-- ❄️ **One frozen snapshot.** Every due subscriber reads the same immutable snapshot, plain JSON and memo map for a revision.
-- ⚛️ **React without keystroke renders.** The optional `/react` entry updates derived state under transitions.
-- 🗂️ **Draft store outside React.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
-- 💾 **Save the last keystroke.** `flush()` settles pending derived work and bound stores synchronously before a save.
-
-## Quick start
-
-### 1. Install
+## Use it
 
 ```sh
 npm install @fhr-den/symlab-kalam
 ```
 
-### 2. Create Kalam for your editor
-
 ```ts
 import { createKalam } from "@fhr-den/symlab-kalam";
 
-const kalam = createKalam(editor);
+const kalam = createKalam(editor); // a TipTap editor, or anything shaped like one
 
 const stop = kalam.subscribe("derived", (snapshot) => {
-  renderDerivedState(snapshot);
+  const words = snapshot.memo("words", ({ json }) => countWords(json));
+  showCount(words);
 });
 
-// Settle pending derived work before a save, blur, or navigation.
-kalam.flush();
-```
+saveButton.onclick = () => {
+  const { json } = kalam.flush(); // run whatever is waiting, now
+  save(json); // so the save has the last keystroke
+};
 
-### 3. Clean up when the editor unmounts
-
-```ts
+// When the editor goes away:
 stop();
 kalam.destroy();
 ```
 
-> [!TIP]
-> **Saving, signing, picking or navigating?** Call `kalam.flush()` first. It delivers pending derived work and bound
-> stores synchronously, so the save always carries the last keystroke.
+> [!IMPORTANT]
+> Call `flush()` before anything that leaves the editor: save, sign, submit, navigate. It is the one rule to remember.
 
-The React entry point lives at `@fhr-den/symlab-kalam/react`:
-
-```ts
-import { useKalam, useKalamDerived, useKalamValue, inTransition } from "@fhr-den/symlab-kalam/react";
-```
-
-## ✨ Highlights
-
-- 🎨 **Paint first.** Derived subscribers run after the next paint, never inside the transaction's dispatch.
-- 🧩 **Coalesced work.** Typing bursts collapse into one derived run with the latest snapshot.
-- ❄️ **Shared snapshots.** Every subscriber reads the same immutable snapshot and lazy text index for a revision.
-- ⚛️ **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
-- 🗂️ **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
-
-## ⚙️ Options
-
-```ts
-const kalam = createKalam(editor, {
-  scheduler, // default: browserScheduler() (frame, timeout, clock)
-  quietMs: 50, // quiet gap after the paint frame before derived work runs
-  deadlineMs: 150, // longest a change waits while typing continues
-  normalize, // applied once per document JSON read
-  onFailure, // receives contained failures; throws in the hook are ignored
-});
-```
-
-Options are read once when Kalam attaches. In the React binding, `useKalam(editor, options)` attaches when `editor`
-changes; changing `options` does not re-attach an already attached editor.
-
-## 🛡️ Errors and guarantees
-
-Kalam follows the Symlab two-tier error model:
-
-- **Boundary errors:** invalid editor/options/store inputs throw `KalamError` with a stable code
-  (`INVALID_EDITOR`, `INVALID_OPTIONS`, `INVALID_DELIVERY`, `INVALID_STORE`), optional `option` context and `cause`.
-  Use `isKalamError(error)` to recognise Kalam's own errors.
-- **Contained failures:** runtime faults are reported through `onFailure` and never stop the rest of Kalam.
-
-```ts
-import { createKalam, isKalamError } from "@fhr-den/symlab-kalam";
-
-const kalam = createKalam(editor, {
-  onFailure(failure) {
-    console.error(failure.phase, failure.revision, failure.error);
-  },
-});
-```
-
-`KalamFailure` carries `phase` (`paint`, `derived`, `store`, `normalize`, `scheduler`, `host`), the original `error`,
-and optional `revision`, `flushed` and `option` context.
-
-Kalam 1.0 guarantees:
-
-1. **Contained failures:** throwing paint/derived listeners, store listeners, normalize/getJSON hooks, scheduler methods,
-   or failure hooks never escape the delivery path; they are reported once through `onFailure`.
-2. **Always continues:** after a contained fault, the next transaction and `flush()` still work. A failing injected
-   scheduler falls back to the browser scheduler so pending work is not stranded.
-3. **Atomic snapshots and stores:** one frozen snapshot is shared per document revision; a failed listener does not
-   corrupt what others see; a failed `store.set` (throwing updater or share) leaves the previous value intact.
-4. **Serialized delivery:** derived delivery is single-flight. Calling `flush()` inside a listener cannot re-enter or
-   deliver an entry twice; a transaction dispatched during delivery waits for its own paint frame.
-5. **Idempotent lifecycle:** `flush()`, `destroy()`, unsubscribe and store flush operations are safe to repeat and cancel
-   pending work.
-6. **Typed boundary errors:** invalid inputs fail early with `KalamError` and `isKalamError`, distinguishable from
-   contained runtime failures.
-
-## 🤝 The six guarantees
-
-Every Symlab library keeps the same six guarantees. Each guarantee has its own attack-test file in
-[test/guarantees/](test/guarantees).
-
-| Guarantee                    | Promise                                                                                                                         | How Kalam keeps it                                                                                                                                                     | Tests                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **Nothing throws**           | A failure is reported through the library's typed error/result channel; an unexpected fault never escapes as an uncaught crash. | boundary mistakes raise branded `KalamError` (`isKalamError`); callback, host and scheduler faults are contained through `onFailure`, with last-good snapshot fallback | `nothing-throws.test.mjs`          |
-| **Always keeps working**     | After any contained fault the next operation runs normally; pending work is not stranded and nothing waits for ever.            | the next transaction and `flush()` run normally; a failing injected scheduler falls back to the browser scheduler                                                      | `keeps-working.test.mjs`           |
-| **Action faults don't halt** | A failing action, listener or callback is reported, and the surrounding step, stream or cleanup still completes.                | throwing paint/derived/store listeners and normalize/getJSON hooks are reported while sibling listeners and store flushes continue                                     | `action-faults-dont-halt.test.mjs` |
-| **Atomic**                   | Refused or failed work changes nothing shared and never exposes a half-finished result.                                         | one frozen snapshot, selection, plain JSON and memo set per revision; a failed `store.set` leaves the previous value intact                                            | `atomic.test.mjs`                  |
-| **Idempotent**               | Repeating a request, flush, stop or cleanup has the same effect as doing it once; safe-to-repeat work runs once.                | `flush()`, `destroy()`, unsubscribe, unbind and store flush are safe to repeat; reentrant `flush()` cannot double-deliver                                              | `idempotent.test.mjs`              |
-| **One step at a time**       | Operations run in order and complete before the next starts; snapshots never show half a step.                                  | derived delivery is single-flight; a transaction dispatched during delivery waits for its own paint frame                                                              | `one-step-at-a-time.test.mjs`      |
-
-## 🏗️ Architecture
+## What happens to a keystroke
 
 ```mermaid
-flowchart LR
-  K["Keystroke transaction"] --> P["Paint lane<br/>synchronous & tiny"]
-  P --> B["Browser paints frame"]
-  B --> Q["Quiet gap / deadline"]
-  Q --> D["Derived lane<br/>one frozen snapshot"]
-  D --> S["Subscribers & stores"]
-  F["flush()<br/>save · sign · navigate"] --> D
+sequenceDiagram
+  participant You
+  participant Editor
+  participant Browser
+  participant Kalam
+  You->>Editor: press a key
+  Editor->>Kalam: transaction
+  Kalam->>Kalam: "paint" listeners run now (keep them tiny)
+  Browser->>You: the letter appears
+  Note over Kalam: wait for a 50 ms pause, or 150 ms at most
+  Kalam->>Kalam: "derived" listeners run once, sharing one snapshot
 ```
 
-The source is divided into small layers in `src/`. Imports only go downwards:
+| You type                        | “derived” listeners run                                        |
+| ------------------------------- | -------------------------------------------------------------- |
+| one letter, then stop           | once, 50 ms later                                              |
+| ten letters quickly             | about every 150 ms while you type, then once after the last    |
+| a letter, and save 10 ms later  | once, at the save, because the save called `flush()`           |
+| nothing, but move the selection | only listeners that asked: `subscribe(…, { selection: true })` |
 
-```text
-errors.ts      KalamError, isKalamError, KalamFailure, failureReporter
-contracts.ts   Snapshot, Delivery, Scheduler, EditorLike, KalamOptions, Kalam
-scheduler.ts   browserScheduler (frame, timeout, clock)
-snapshot.ts    lazy JSON, shared memo values, freezing plain data
-validation.ts  editor/options validation and resolved configuration
-store.ts       createDraftStore, shareEqual, views and bindings
-kalam.ts       createKalam: runtime scheduling, serialized delivery, failure isolation
-react.ts       optional React entry (@fhr-den/symlab-kalam/react)
-index.ts       public API barrel
+Every listener in a run gets the same frozen `snapshot`: the document, its JSON (read once, when first asked for), the
+selection, and `memo(key, derive)`, which computes a value once for all of them.
+
+## Options
+
+```ts
+createKalam(editor, {
+  quietMs: 50, // the pause that starts derived work
+  deadlineMs: 150, // the longest it waits while you keep typing
+  normalize: (raw) => toMyDocument(raw), // shapes the JSON once, before anyone sees it
+  onFailure: ({ phase, error }) => log(phase, error), // a listener threw; the rest still ran
+  scheduler, // frames, timers and a clock: replace them in tests
+});
 ```
 
-- **Failure containment:** `onFailure` receives failures from paint/derived/store listeners, normalize/getJSON hooks and schedulers without stopping delivery; `KalamError` reports invalid editor/options/store inputs with stable codes.
-- **Immutable shared snapshots:** snapshots, selections, plain JSON and plain memo values are frozen; one JSON read and one memo value are shared per revision.
-- **Deterministic scheduling:** `Scheduler` is injected, so tests use virtual frames/timers and clocks. If an injected scheduler fails, the browser scheduler is used as a fallback. `flush()` always delivers pending derived work synchronously and is idempotent.
-- **Checks:** `npm run check` runs build, typecheck, lint, import-layer check, format check and the full test suite.
+Options are read when Kalam attaches. Changing them later does nothing.
 
-## 📦 Versioning and support
+## React
 
-**Version 1.0.0 freezes the public API** exported from the package root and the optional `/react` entry. Deep imports into
-`dist/` are internal.
+```tsx
+import { useKalam, useKalamValue } from "@fhr-den/symlab-kalam/react";
 
-- **Package format:** ESM only (`"type": "module"`), with TypeScript declarations in `dist/`.
-- **Runtime dependencies:** none. React 18+ is an optional peer dependency for the `/react` entry; TipTap is not a
-  runtime dependency because Kalam accepts a structural `EditorLike` editor.
-- **Environment:** Node 22+ for development and CI; modern browsers for the React bindings and editor use.
-- **TypeScript:** published declarations are checked with TypeScript 5.9; strict mode is recommended.
-- **Semantic Versioning:** patch releases fix bugs/docs without API changes; minor releases add backwards-compatible
-  API; breaking changes require a major version and migration notes.
-- **Release gate:** CI runs the full check on Node 22 and 24, packs the package, and smoke-tests the packed tarball for
-  runtime and TypeScript consumers in a clean project.
-- **Security:** report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
-
-## 🛠️ Development
-
-```sh
-npm install
-npm run build
-npm test
-npm run check
-npm run bench
+function WordCount({ editor }) {
+  const kalam = useKalam(editor);
+  const words = useKalamValue(kalam, (snapshot) => countWords(snapshot.json), { initial: 0 });
+  return <output>{words} words</output>;
+}
 ```
 
-`npm run bench` runs the portable micro-benchmarks in `benchmarks/` for draft updates, structural sharing, derived delivery and memoized reads.
+Scheduled updates arrive inside `startTransition`, so React drops a slow render when the next key comes.
 
-## ⚡ Benchmarks
+For a draft that saves must trust, keep it outside React. React state can lag behind the editor; a draft store cannot:
 
-Measured on Node `v24.14.0` (`win32 x64`) with `npm run bench`:
+```tsx
+import { createDraftStore, shareEqual } from "@fhr-den/symlab-kalam";
+import { useDraftStore } from "@fhr-den/symlab-kalam/react";
 
-| Benchmark                         |            Result |        Approx. |
-| --------------------------------- | ----------------: | -------------: |
-| Draft store set (unchanged slice) |   6,724,181 ops/s |     ~149 ns/op |
-| Draft store set (changed)         |   8,758,715 ops/s |     ~114 ns/op |
-| `shareEqual` on 100-line draft    |      27,954 ops/s |    ~35.8 µs/op |
-| Derived delivery, 10 subscribers  | 274,202 batches/s | ~3.65 µs/batch |
-| Memoized snapshot read            |  81,671,989 ops/s |    ~12.2 ns/op |
-| Memory: 10,000 draft stores       | 8.4 MB heap delta | ~0.86 KB/store |
+const draft = createDraftStore({ initial: emptyNote, share: shareEqual });
+draft.bind(kalam, (_current, snapshot) => toNote(snapshot.json));
 
-The derivation benchmark uses the injected virtual scheduler and measures scheduling/delivery overhead, not browser paint timing. Single-run numbers vary with host load.
+const title = useDraftStore(draft, (note) => note.title); // redraws only when the title changes
+save(draft.get()); // always the latest value, whatever React has drawn
+```
 
-## 🧭 Repository
+## When something breaks
 
-Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries.
+Give Kalam a bad argument and it throws a `KalamError` at once, with a `code`: `INVALID_EDITOR`, `INVALID_OPTIONS`,
+`INVALID_DELIVERY` or `INVALID_STORE`.
 
-## 📄 License
+After that, nothing your listeners do gets out. A throw is caught, reported to `onFailure` with its `phase` and
+`revision`, and the next listener runs. Set `onFailure`: without it, failures are silent.
 
-MIT © fahara02. See [LICENSE](./LICENSE).
+<details>
+<summary><b>The six Symlab guarantees, and the test file that attacks each one</b></summary>
+
+| Guarantee                | What Kalam does                                                                  | Attacked in                                                                   |
+| ------------------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Nothing throws           | Faults in listeners, hooks, the editor and the scheduler end in `onFailure`      | [`nothing-throws`](test/guarantees/nothing-throws.test.mjs)                   |
+| Always keeps working     | The next key and the next `flush()` run normally; a broken scheduler is replaced | [`keeps-working`](test/guarantees/keeps-working.test.mjs)                     |
+| Action faults don't halt | One bad listener does not stop its neighbours                                    | [`action-faults-dont-halt`](test/guarantees/action-faults-dont-halt.test.mjs) |
+| Atomic                   | One frozen snapshot per run; a `store.set` that throws leaves the old value      | [`atomic`](test/guarantees/atomic.test.mjs)                                   |
+| Idempotent               | `flush`, `destroy` and unsubscribe can be repeated safely                        | [`idempotent`](test/guarantees/idempotent.test.mjs)                           |
+| One step at a time       | A `flush()` inside a listener cannot start a second run on top of the first      | [`one-step-at-a-time`](test/guarantees/one-step-at-a-time.test.mjs)           |
+
+</details>
+
+## What it will not do
+
+- **Make slow work fast.** All due listeners run in one go, and the page waits while they do. Kalam chooses the moment.
+- **Run in a hidden tab.** Derived work waits for a painted frame, and hidden tabs paint none. If changes can arrive
+  there, from collaborators for example, call `flush()` on `visibilitychange` or on your own timer.
+- **Urgently redraw a `useKalamValue` that React is already drawing.** After a flush it can show the old value until
+  React finishes. Read `kalam.flush()` or a draft store when it matters.
+- **Manage your app's state,** undo history or collaboration.
+
+## How fast is Kalam itself?
+
+Node 24.14 on Windows, one run of `npm run bench`. This is Kalam's own cost, with no browser painting.
+
+| Operation                            | Cost    |
+| ------------------------------------ | ------- |
+| Read a memo that is already computed | 12 ns   |
+| Set a draft store                    | 114 ns  |
+| Deliver one run to 10 listeners      | 3.65 µs |
+| `shareEqual` on a 100-line draft     | 35.8 µs |
+| Memory for one draft store           | 0.86 KB |
+
+## Good to know
+
+- ES modules only, with types. Node 22+ for development. React 18+ is an optional peer, used only by `/react`.
+- TipTap is not a dependency: Kalam uses `state`, `on`, `off` and `getJSON`, and accepts any object that has them. The
+  [Symlab game](https://fahara02.github.io/Symlab/) attaches it to a plain `<textarea>`.
+- The public API is frozen at 1.0 under Semantic Versioning. Anything imported from inside `dist/` is private.
+- The source is nine small files in [`src/`](src). Start with [`kalam.ts`](src/kalam.ts).
+
+To work on it: `npm install`, then `npm run check` for everything CI runs, or `npm run lab:build` and serve
+`example/lab/` for the lab. See [CONTRIBUTING.md](./CONTRIBUTING.md), and [SECURITY.md](./SECURITY.md) to report a
+vulnerability.
+
+Part of [Symlab](https://github.com/fahara02/Symlab). MIT © fahara02, see [LICENSE](./LICENSE).

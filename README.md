@@ -91,4 +91,8 @@ npm run check
 
 ## Repository
 
-Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries. See [kalam_plan.md](./kalam_plan.md) for the design notes and performance goal.
+Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries.
+
+## License
+
+MIT © fahara02. See [LICENSE](./LICENSE).

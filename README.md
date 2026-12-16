@@ -175,6 +175,21 @@ npm run bench
 
 `npm run bench` runs the portable micro-benchmarks in `benchmarks/` for draft updates, structural sharing, derived delivery and memoized reads.
 
+## Benchmarks
+
+Measured on Node `v24.14.0` (`win32 x64`) with `npm run bench`:
+
+| Benchmark                         |            Result |        Approx. |
+| --------------------------------- | ----------------: | -------------: |
+| Draft store set (unchanged slice) |   6,724,181 ops/s |     ~149 ns/op |
+| Draft store set (changed)         |   8,758,715 ops/s |     ~114 ns/op |
+| `shareEqual` on 100-line draft    |      27,954 ops/s |    ~35.8 µs/op |
+| Derived delivery, 10 subscribers  | 274,202 batches/s | ~3.65 µs/batch |
+| Memoized snapshot read            |  81,671,989 ops/s |    ~12.2 ns/op |
+| Memory: 10,000 draft stores       | 8.4 MB heap delta | ~0.86 KB/store |
+
+The derivation benchmark uses the injected virtual scheduler and measures scheduling/delivery overhead, not browser paint timing. Single-run numbers vary with host load.
+
 ## Repository
 
 Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries.

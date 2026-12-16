@@ -4,7 +4,7 @@
 
 # Symlab Kalam
 
-`symlab-kalam` is a small TypeScript library for paint-first editors built on ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as document snapshots and React state updates.
+`@fhr-den/symlab-kalam` is a small TypeScript library for paint-first editors built on ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as document snapshots and React state updates.
 
 ## Highlights
 
@@ -25,7 +25,7 @@ npm test
 ## Usage
 
 ```ts
-import { createKalam } from "symlab-kalam";
+import { createKalam } from "@fhr-den/symlab-kalam";
 
 const kalam = createKalam(editor);
 
@@ -40,7 +40,7 @@ stop();
 kalam.destroy();
 ```
 
-The React entry point lives at `symlab-kalam/react`.
+The React entry point lives at `@fhr-den/symlab-kalam/react`.
 
 ## Repository
 

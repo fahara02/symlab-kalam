@@ -9,182 +9,421 @@
  * than `deadlineMs` (default 150 ms) after the first pending one. `flush()` runs all pending work at once; a save, a
  * sign, a pick and a navigation call it first, so they always carry the last keystroke.
  */
-import { browserScheduler, type Scheduler } from "./scheduler.js";
-
-/** The part of a TipTap Editor Kalam uses (structural, so Kalam has no hard dependency on a TipTap version). */
-export interface EditorLike {
-  readonly state: { readonly doc: object; readonly selection: { readonly from: number; readonly to: number } };
-  on(event: "transaction", listener: (props: { transaction: { readonly docChanged: boolean } }) => void): unknown;
-  off(event: "transaction", listener: (props: { transaction: { readonly docChanged: boolean } }) => void): unknown;
-  getJSON(): unknown;
-  readonly isDestroyed?: boolean;
-}
-
-/** One document as every subscriber sees it: the same object until the document changes. */
-export interface Snapshot<J = unknown> {
-  /** Counts document changes since Kalam attached (0: the document it attached to). */
-  readonly revision: number;
-  /** The ProseMirror document node (immutable). */
-  readonly doc: object;
-  /** The document's JSON (after `normalize`), read once, on first use. */
-  readonly json: J;
-  /** The selection when this snapshot was delivered. */
-  readonly selection: { readonly from: number; readonly to: number };
-  /** A value derived from this document, computed once per document whoever asks (a text index, a word count). */
-  memo<T>(key: string, derive: (snapshot: Snapshot<J>) => T): T;
-}
-
-export type Priority = "paint" | "derived";
-/** How a derived delivery came: `scheduled` after the paint frame and the quiet gap, or `flush` (a save, a sign, a pick, a
- * navigation asked for the last keystroke now). A binding may defer scheduled work's re-render; a flush must land at once. */
-export interface Delivery { readonly flushed: boolean }
-export interface SubscribeOptions {
-  /** Also deliver when only the selection moved (a dictation target). Default: document changes only. */
-  readonly selection?: boolean;
-}
-export interface KalamOptions<J = unknown> {
-  readonly scheduler?: Scheduler;
-  /** Quiet gap after the paint frame before derived work runs (ms). */
-  readonly quietMs?: number;
-  /** The longest a change waits for derived work while typing continues (ms). */
-  readonly deadlineMs?: number;
-  /** Applied once to each document's JSON before any subscriber sees it. */
-  readonly normalize?: (raw: unknown) => J;
-}
-
-export interface Kalam<J = unknown> {
-  /** The current document's snapshot (never stale: built from the editor's state now). */
-  snapshot(): Snapshot<J>;
-  subscribe(priority: "derived", listener: (snapshot: Snapshot<J>, delivery: Delivery) => void, options?: SubscribeOptions): () => void;
-  subscribe(priority: "paint", listener: (transaction: { readonly docChanged: boolean }) => void): () => void;
-  /** Runs every pending derived subscriber now with the current snapshot, then flushes every bound store, and answers
-   * the snapshot. Idempotent. */
-  flush(): Snapshot<J>;
-  /** A store this Kalam's `flush()` also flushes (a draft store's `bind` registers itself). Answers an unbind. */
-  bindStore(store: { flush(): void }): () => void;
-  /** Whether derived work is waiting. */
-  pending(): boolean;
-  destroy(): void;
-}
+import type {
+  Delivery,
+  EditorLike,
+  Kalam,
+  KalamOptions,
+  Priority,
+  Scheduler,
+  Snapshot,
+  StoreLike,
+  SubscribeOptions,
+} from "./contracts.js";
+import { failureReporter, KalamError } from "./errors.js";
+import { browserScheduler } from "./scheduler.js";
+import { newData, view, type FailureReporter, type SnapshotData } from "./snapshot.js";
 
 // constant: the quiet gap after the paint frame (ms); longer than one frame, shorter than a brisk typist's keystroke gap
 const QUIET_MS = 50;
 // constant: the longest derived state may lag the document while typing continues (ms)
 const DEADLINE_MS = 150;
 
-interface Entry<J> { readonly listener: (snapshot: Snapshot<J>, delivery: Delivery) => void; readonly selection: boolean; due: boolean }
-const SCHEDULED: Delivery = Object.freeze({ flushed: false }), FLUSHED: Delivery = Object.freeze({ flushed: true });
+const SCHEDULED: Delivery = Object.freeze({ flushed: false });
+const FLUSHED: Delivery = Object.freeze({ flushed: true });
 
-export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptions<J> = {}): Kalam<J> {
-  const scheduler = options.scheduler ?? browserScheduler();
-  const quietMs = options.quietMs ?? QUIET_MS, deadlineMs = options.deadlineMs ?? DEADLINE_MS;
-  const derived = new Set<Entry<J>>();
-  const paint = new Set<(transaction: { readonly docChanged: boolean }) => void>();
-  const stores = new Set<{ flush(): void }>();
-  let revision = 0, heldDoc: object = editor.state.doc, held: SnapshotData<J> | undefined;
-  let firstPendingAt: number | undefined, framed = true, destroyed = false;
-  let cancelFrame: (() => void) | undefined, cancelTimer: (() => void) | undefined;
+interface Entry<J> {
+  readonly listener: (snapshot: Snapshot<J>, delivery: Delivery) => void;
+  readonly selection: boolean;
+  due: boolean;
+}
 
-  const data = (): SnapshotData<J> => {
-    const doc = editor.state.doc;
-    if (doc !== heldDoc) { heldDoc = doc; revision += 1; held = undefined; }
-    return (held ??= newData(doc, revision, () => editor.getJSON(), options.normalize));
-  };
-  const snapshot = (): Snapshot<J> => view(data(), editor.state.selection);
+type PaintListener = (transaction: { readonly docChanged: boolean }) => void;
+type TransactionProps = { readonly transaction: { readonly docChanged: boolean } };
 
-  const cancel = () => { cancelFrame?.(); cancelTimer?.(); cancelFrame = cancelTimer = undefined; };
-  const run = (delivery: Delivery = SCHEDULED) => {
-    cancel();
-    firstPendingAt = undefined;
-    if (destroyed) return;
-    const due = [...derived].filter((entry) => entry.due);
-    if (due.length === 0) return;
-    const current = snapshot();
-    for (const entry of due) {
-      entry.due = false;
-      if (derived.has(entry)) entry.listener(current, delivery);
-    }
-  };
-  const arm = () => {
-    if (destroyed) return;
-    const now = scheduler.now();
-    firstPendingAt ??= now;
-    const wait = Math.max(0, Math.min(quietMs, firstPendingAt + deadlineMs - now));
-    cancelTimer?.();
-    // The timer may fire before the paint frame only if the deadline is already past; the work then waits for the frame.
-    cancelTimer = scheduler.timeout(() => { cancelTimer = undefined; if (framed) run(); }, wait);
-  };
-  const onTransaction = ({ transaction }: { transaction: { readonly docChanged: boolean } }) => {
-    if (destroyed || editor.isDestroyed) return;
-    for (const listener of paint) listener(transaction);
-    let any = false;
-    for (const entry of derived) if (transaction.docChanged || entry.selection) { entry.due = true; any = true; }
-    if (!any) return;
-    // Derived work never runs before this transaction's paint frame.
-    framed = false;
-    cancelFrame?.();
-    cancelFrame = scheduler.frame(() => {
-      cancelFrame = undefined; framed = true;
-      // A frame callback runs before the browser paints that frame, so overdue work goes to a macrotask after it.
-      if (!cancelTimer) cancelTimer = scheduler.timeout(() => { cancelTimer = undefined; run(); }, 0);
-    });
-    arm();
-  };
-  editor.on("transaction", onTransaction);
+interface Config<J> {
+  readonly scheduler: Scheduler;
+  readonly quietMs: number;
+  readonly deadlineMs: number;
+  readonly normalize: ((raw: unknown) => J) | undefined;
+  readonly report: FailureReporter;
+}
 
-  function subscribe(priority: Priority, listener: (value: never, delivery: never) => void, subscribeOptions: SubscribeOptions = {}): () => void {
-    if (destroyed) return () => {};
-    if (priority === "paint") {
-      const paintListener = listener as (transaction: { readonly docChanged: boolean }) => void;
-      paint.add(paintListener);
-      return () => { paint.delete(paintListener); };
-    }
-    const entry: Entry<J> = { listener: listener as (snapshot: Snapshot<J>, delivery: Delivery) => void, selection: !!subscribeOptions.selection, due: false };
-    derived.add(entry);
-    return () => { derived.delete(entry); };
+interface Runtime<J> {
+  readonly editor: EditorLike;
+  readonly config: Config<J>;
+  readonly derived: Set<Entry<J>>;
+  readonly paint: Set<PaintListener>;
+  readonly stores: Set<StoreLike>;
+  revision: number;
+  heldDoc: object;
+  held: SnapshotData<J> | undefined;
+  firstPendingAt: number | undefined;
+  framed: boolean;
+  destroyed: boolean;
+  cancelFrame: (() => void) | undefined;
+  cancelTimer: (() => void) | undefined;
+  transactionListener: (props: TransactionProps) => void;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isFunction(value: unknown): boolean {
+  return typeof value === "function";
+}
+
+function validateEditorState(state: unknown): asserts state is EditorLike["state"] {
+  if (!isRecord(state) || !isRecord(state.doc) || !isRecord(state.selection)) {
+    throw new KalamError("INVALID_EDITOR", "Editor state must expose doc and selection.");
   }
+  const selection = state.selection;
+  if (!Number.isFinite(selection.from) || !Number.isFinite(selection.to)) {
+    throw new KalamError("INVALID_EDITOR", "Editor selection from and to must be finite numbers.");
+  }
+}
 
+function validateEditorMethods(value: Record<string, unknown>): void {
+  if (!isFunction(value.on) || !isFunction(value.off) || !isFunction(value.getJSON)) {
+    throw new KalamError("INVALID_EDITOR", "Editor must expose on, off and getJSON functions.");
+  }
+  if (value.isDestroyed !== undefined && typeof value.isDestroyed !== "boolean") {
+    throw new KalamError("INVALID_EDITOR", "Editor isDestroyed must be a boolean when present.");
+  }
+}
+
+function validateEditor(value: unknown): asserts value is EditorLike {
+  if (!isRecord(value)) {
+    throw new KalamError("INVALID_EDITOR", "Kalam requires an editor object with state, on, off and getJSON.");
+  }
+  validateEditorState(value.state);
+  validateEditorMethods(value);
+}
+
+function validateScheduler(value: unknown): asserts value is Scheduler {
+  if (!isRecord(value) || !isFunction(value.frame) || !isFunction(value.timeout) || !isFunction(value.now)) {
+    throw new KalamError("INVALID_OPTIONS", "Scheduler must expose frame, timeout and now.", { option: "scheduler" });
+  }
+}
+
+function readDuration(value: unknown, option: string, fallback: number, allowZero: boolean): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) {
+    throw new KalamError(
+      "INVALID_OPTIONS",
+      `${option} must be a finite ${allowZero ? "non-negative" : "positive"} number.`,
+      {
+        option,
+      },
+    );
+  }
+  return value;
+}
+
+function validateConfigScheduler(options: KalamOptions<unknown>): void {
+  if (options.scheduler !== undefined && !isRecord(options.scheduler)) {
+    throw new KalamError("INVALID_OPTIONS", "Scheduler must expose frame, timeout and now.", { option: "scheduler" });
+  }
+  if (options.scheduler !== undefined) validateScheduler(options.scheduler);
+}
+
+function validateConfigHooks(options: KalamOptions<unknown>): void {
+  if (options.normalize !== undefined && !isFunction(options.normalize)) {
+    throw new KalamError("INVALID_OPTIONS", "normalize must be a function.", { option: "normalize" });
+  }
+  if (options.onFailure !== undefined && !isFunction(options.onFailure)) {
+    throw new KalamError("INVALID_OPTIONS", "onFailure must be a function.", { option: "onFailure" });
+  }
+}
+
+function resolveConfig<J>(options: KalamOptions<J>): Config<J> {
+  if (typeof options !== "object" || options === null) {
+    throw new KalamError("INVALID_OPTIONS", "Kalam options must be an object.");
+  }
+  validateConfigScheduler(options);
+  validateConfigHooks(options);
   return {
-    snapshot,
-    subscribe: subscribe as Kalam<J>["subscribe"],
-    flush: () => { run(FLUSHED); for (const store of [...stores]) store.flush(); return snapshot(); },
-    bindStore: (store) => { if (destroyed) return () => {}; stores.add(store); return () => { stores.delete(store); }; },
-    pending: () => [...derived].some((entry) => entry.due),
-    destroy: () => {
-      if (destroyed) return;
-      destroyed = true;
-      cancel();
-      editor.off("transaction", onTransaction);
-      derived.clear(); paint.clear(); stores.clear();
-    },
+    scheduler: options.scheduler ?? browserScheduler(),
+    quietMs: readDuration(options.quietMs, "quietMs", QUIET_MS, true),
+    deadlineMs: readDuration(options.deadlineMs, "deadlineMs", DEADLINE_MS, false),
+    normalize: options.normalize,
+    report: failureReporter(options.onFailure),
   };
 }
 
-interface SnapshotData<J> {
-  readonly revision: number;
-  readonly doc: object;
-  json(): J;
-  readonly memos: Map<string, unknown>;
-}
-
-function newData<J>(doc: object, revision: number, read: () => unknown, normalize?: (raw: unknown) => J): SnapshotData<J> {
-  let json: { value: J } | undefined;
+function initRuntime<J>(editor: EditorLike, config: Config<J>): Runtime<J> {
   return {
-    revision, doc, memos: new Map(),
-    json: () => (json ??= { value: normalize ? normalize(read()) : (read() as J) }).value,
+    editor,
+    config,
+    derived: new Set(),
+    paint: new Set(),
+    stores: new Set(),
+    revision: 0,
+    heldDoc: editor.state.doc,
+    held: undefined,
+    firstPendingAt: undefined,
+    framed: true,
+    destroyed: false,
+    cancelFrame: undefined,
+    cancelTimer: undefined,
+    transactionListener: () => undefined,
   };
 }
 
-function view<J>(data: SnapshotData<J>, selection: { readonly from: number; readonly to: number }): Snapshot<J> {
-  const snapshot: Snapshot<J> = {
-    revision: data.revision,
-    doc: data.doc,
-    get json() { return data.json(); },
-    selection: { from: selection.from, to: selection.to },
-    memo<T>(key: string, derive: (snapshot: Snapshot<J>) => T): T {
-      if (!data.memos.has(key)) data.memos.set(key, derive(snapshot));
-      return data.memos.get(key) as T;
+function invokeCancel(config: Config<unknown>, cancel: (() => void) | undefined): void {
+  if (!cancel) return;
+  try {
+    cancel();
+  } catch (error) {
+    config.report({ phase: "scheduler", error });
+  }
+}
+
+function scheduleFrame<J>(runtime: Runtime<J>, run: () => void): (() => void) | undefined {
+  try {
+    const cancel = runtime.config.scheduler.frame(run);
+    if (!isFunction(cancel)) throw new TypeError("Scheduler.frame must return a cancel function.");
+    return cancel;
+  } catch (error) {
+    runtime.config.report({ phase: "scheduler", error });
+    return undefined;
+  }
+}
+
+function scheduleTimeout<J>(runtime: Runtime<J>, run: () => void, wait: number): (() => void) | undefined {
+  try {
+    const cancel = runtime.config.scheduler.timeout(run, wait);
+    if (!isFunction(cancel)) throw new TypeError("Scheduler.timeout must return a cancel function.");
+    return cancel;
+  } catch (error) {
+    runtime.config.report({ phase: "scheduler", error });
+    return undefined;
+  }
+}
+
+function nowOf<J>(runtime: Runtime<J>): number {
+  try {
+    const now = runtime.config.scheduler.now();
+    if (typeof now !== "number" || !Number.isFinite(now)) {
+      throw new TypeError("Scheduler.now must return a finite number.");
+    }
+    return now;
+  } catch (error) {
+    runtime.config.report({ phase: "scheduler", error });
+    return Date.now();
+  }
+}
+
+function cancelTimers<J>(runtime: Runtime<J>): void {
+  invokeCancel(runtime.config, runtime.cancelFrame);
+  invokeCancel(runtime.config, runtime.cancelTimer);
+  runtime.cancelFrame = undefined;
+  runtime.cancelTimer = undefined;
+}
+
+function dataOf<J>(runtime: Runtime<J>): SnapshotData<J> {
+  const doc = runtime.editor.state.doc;
+  if (doc !== runtime.heldDoc) {
+    runtime.heldDoc = doc;
+    runtime.revision += 1;
+    runtime.held = undefined;
+  }
+  runtime.held ??= newData({
+    doc,
+    revision: runtime.revision,
+    read: () => runtime.editor.getJSON(),
+    normalize: runtime.config.normalize,
+    report: runtime.config.report,
+  });
+  return runtime.held;
+}
+
+function snapshotOf<J>(runtime: Runtime<J>): Snapshot<J> {
+  return view(dataOf(runtime), runtime.editor.state.selection);
+}
+
+function arm<J>(runtime: Runtime<J>): void {
+  if (runtime.destroyed) return;
+  const now = nowOf(runtime);
+  runtime.firstPendingAt ??= now;
+  const wait = Math.max(0, Math.min(runtime.config.quietMs, runtime.firstPendingAt + runtime.config.deadlineMs - now));
+  if (runtime.cancelTimer) invokeCancel(runtime.config, runtime.cancelTimer);
+  // The timer may fire before the paint frame only if the deadline is already past; the work then waits for the frame.
+  runtime.cancelTimer = scheduleTimeout(
+    runtime,
+    () => {
+      runtime.cancelTimer = undefined;
+      if (runtime.framed) runDue(runtime);
     },
+    wait,
+  );
+}
+
+function runDue<J>(runtime: Runtime<J>, delivery: Delivery = SCHEDULED): void {
+  cancelTimers(runtime);
+  runtime.firstPendingAt = undefined;
+  if (runtime.destroyed) return;
+  const due = [...runtime.derived].filter((entry) => entry.due);
+  if (due.length === 0) return;
+  const current = snapshotOf(runtime);
+  for (const entry of due) {
+    entry.due = false;
+    if (!runtime.derived.has(entry)) continue;
+    try {
+      entry.listener(current, delivery);
+    } catch (error) {
+      runtime.config.report({ phase: "derived", error });
+    }
+  }
+}
+
+function notifyPaint<J>(runtime: Runtime<J>, transaction: { readonly docChanged: boolean }): void {
+  for (const listener of [...runtime.paint]) {
+    try {
+      listener(transaction);
+    } catch (error) {
+      runtime.config.report({ phase: "paint", error });
+    }
+  }
+}
+
+function markDue<J>(runtime: Runtime<J>, transaction: { readonly docChanged: boolean }): boolean {
+  let any = false;
+  for (const entry of runtime.derived) {
+    if (transaction.docChanged || entry.selection) {
+      entry.due = true;
+      any = true;
+    }
+  }
+  return any;
+}
+
+function scheduleAfterPaint<J>(runtime: Runtime<J>): void {
+  runtime.framed = false;
+  if (runtime.cancelFrame) invokeCancel(runtime.config, runtime.cancelFrame);
+  runtime.cancelFrame = scheduleFrame(runtime, () => {
+    runtime.cancelFrame = undefined;
+    runtime.framed = true;
+    // A frame callback runs before the browser paints that frame, so overdue work goes to a macrotask after it.
+    if (!runtime.cancelTimer) {
+      runtime.cancelTimer = scheduleTimeout(
+        runtime,
+        () => {
+          runtime.cancelTimer = undefined;
+          runDue(runtime);
+        },
+        0,
+      );
+    }
+  });
+  if (!runtime.cancelFrame) runtime.framed = true;
+}
+
+function onTransaction<J>(runtime: Runtime<J>, props: TransactionProps): void {
+  if (runtime.destroyed || runtime.editor.isDestroyed) return;
+  notifyPaint(runtime, props.transaction);
+  if (!markDue(runtime, props.transaction)) return;
+  // Derived work never runs before this transaction's paint frame.
+  scheduleAfterPaint(runtime);
+  arm(runtime);
+}
+
+function subscribe<J>(
+  runtime: Runtime<J>,
+  priority: Priority,
+  listener: ((snapshot: Snapshot<J>, delivery: Delivery) => void) | PaintListener,
+  options: SubscribeOptions = {},
+): () => void {
+  if (runtime.destroyed) return () => undefined;
+  if (!isFunction(listener)) {
+    throw new KalamError("INVALID_OPTIONS", "Kalam listener must be a function.", { option: "listener" });
+  }
+  if (priority === "paint") {
+    const paintListener = listener as PaintListener;
+    runtime.paint.add(paintListener);
+    return () => {
+      runtime.paint.delete(paintListener);
+    };
+  }
+  if (priority !== "derived") {
+    throw new KalamError("INVALID_OPTIONS", 'Kalam priority must be "paint" or "derived".', { option: "priority" });
+  }
+  if (options.selection !== undefined && typeof options.selection !== "boolean") {
+    throw new KalamError("INVALID_OPTIONS", "selection must be a boolean when present.", { option: "selection" });
+  }
+  const entry: Entry<J> = {
+    listener: listener as (snapshot: Snapshot<J>, delivery: Delivery) => void,
+    selection: Boolean(options.selection),
+    due: false,
   };
-  return snapshot;
+  runtime.derived.add(entry);
+  return () => {
+    runtime.derived.delete(entry);
+  };
+}
+
+function flush<J>(runtime: Runtime<J>): Snapshot<J> {
+  runDue(runtime, FLUSHED);
+  for (const store of [...runtime.stores]) {
+    try {
+      store.flush();
+    } catch (error) {
+      runtime.config.report({ phase: "host", error });
+    }
+  }
+  return snapshotOf(runtime);
+}
+
+function bindStore<J>(runtime: Runtime<J>, store: StoreLike): () => void {
+  if (!isRecord(store) || !isFunction(store.flush)) {
+    throw new KalamError("INVALID_STORE", "A bound store must expose a flush() function.", { option: "store" });
+  }
+  if (runtime.destroyed) return () => undefined;
+  runtime.stores.add(store);
+  return () => {
+    runtime.stores.delete(store);
+  };
+}
+
+function pending<J>(runtime: Runtime<J>): boolean {
+  return [...runtime.derived].some((entry) => entry.due);
+}
+
+function destroy<J>(runtime: Runtime<J>): void {
+  if (runtime.destroyed) return;
+  runtime.destroyed = true;
+  cancelTimers(runtime);
+  try {
+    runtime.editor.off("transaction", runtime.transactionListener);
+  } catch (error) {
+    runtime.config.report({ phase: "host", error });
+  }
+  runtime.derived.clear();
+  runtime.paint.clear();
+  runtime.stores.clear();
+}
+
+function createHandle<J>(runtime: Runtime<J>): Kalam<J> {
+  const subscribeHandle = (priority: Priority, listener: never, options?: SubscribeOptions): (() => void) =>
+    subscribe(runtime, priority, listener, options);
+  return {
+    snapshot: () => snapshotOf(runtime),
+    subscribe: subscribeHandle as unknown as Kalam<J>["subscribe"],
+    flush: () => flush(runtime),
+    bindStore: (store) => bindStore(runtime, store),
+    pending: () => pending(runtime),
+    destroy: () => destroy(runtime),
+  };
+}
+
+/** Attaches Kalam to an editor and returns a handle for subscribing, flushing and tearing it down. */
+export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptions<J> = {}): Kalam<J> {
+  validateEditor(editor);
+  const config = resolveConfig(options);
+  const runtime = initRuntime(editor, config);
+  const transfer = (props: TransactionProps): void => onTransaction(runtime, props);
+  runtime.transactionListener = transfer;
+  runtime.editor.on("transaction", transfer);
+  return createHandle(runtime);
 }

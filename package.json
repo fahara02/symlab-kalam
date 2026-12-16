@@ -1,25 +1,67 @@
 {
   "name": "@fhr-den/symlab-kalam",
-  "publishConfig": { "access": "public" },
-  "version": "0.2.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "version": "0.3.0",
   "description": "Paint-first keystrokes for ProseMirror/TipTap editors: derived work deferred, coalesced and read once",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/fahara02/symlab-kalam.git"
+  },
+  "homepage": "https://github.com/fahara02/symlab-kalam#readme",
+  "bugs": {
+    "url": "https://github.com/fahara02/symlab-kalam/issues"
+  },
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./react": { "types": "./dist/react.d.ts", "default": "./dist/react.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.types.json",
+    "lint": "eslint -c tools/eslint.config.mjs .",
+    "format": "prettier --config tools/prettier.config.mjs --write \"**/*.{ts,mjs,md}\"",
+    "format:check": "prettier --config tools/prettier.config.mjs --check \"**/*.{ts,mjs,md}\"",
+    "check:imports": "node tools/check-imports.mjs",
     "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
+    "check": "npm run build && npm run typecheck && npm run lint && npm run check:imports && npm run format:check && node --test --test-isolation=none test/*.test.mjs",
     "prepack": "npm run build",
     "t10": "npm run build && node harness/t10.mjs"
   },
-  "peerDependencies": { "react": ">=18" },
-  "peerDependenciesMeta": { "react": { "optional": true } },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
-    "typescript": "7.0.2", "@tiptap/pm": "3.31.3", "react": "19.3.0", "@types/react": "19.2.7",
-    "@tiptap/core": "3.31.3", "@tiptap/starter-kit": "3.31.3", "react-dom": "19.3.0", "esbuild": "0.28.2", "playwright": "1.65.1"
+    "@eslint/js": "^9.39.5",
+    "@tiptap/core": "3.31.3",
+    "@tiptap/pm": "3.31.3",
+    "@tiptap/starter-kit": "3.31.3",
+    "@types/react": "19.2.7",
+    "esbuild": "0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-jsdoc": "^50.8.0",
+    "playwright": "1.65.1",
+    "prettier": "^3.10.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
   }
 }

@@ -10,7 +10,7 @@ import type {
   Scheduler,
   Snapshot,
 } from "../dist/index.js";
-import { isKalamError, KalamError } from "../dist/index.js";
+import { isKalamError, KalamError, shareEqual } from "../dist/index.js";
 import { useKalamDerived, useKalamValue } from "../dist/react.js";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -43,6 +43,7 @@ const options: KalamOptions<{ title: string }> = {
   scheduler,
   quietMs: 10,
   deadlineMs: 100,
+  sliceMs: 8,
   normalize: (raw) => ({ title: String(raw) }),
   onFailure: (failure) => void failure.phase,
 };
@@ -51,8 +52,12 @@ void options;
 const snapshot: Snapshot<{ title: string }> = kalam.snapshot();
 const title: string = snapshot.json.title;
 const revision: number = snapshot.revision;
+const memoByFunction: number = snapshot.memo((current) => current.json.title.length);
+const memoByKey: number = snapshot.memo("title", (current) => current.json.title.length);
 void title;
 void revision;
+void memoByFunction;
+void memoByKey;
 
 const unsubscribe: () => void = kalam.subscribe("derived", (current, delivery) => {
   const seenTitle: string = current.json.title;
@@ -98,3 +103,11 @@ void badOptions;
 declare const selected: string;
 useKalamDerived(kalam, (current) => void current.json.title);
 useKalamValue(kalam, (current) => current.json.title, { initial: selected });
+
+const shared = shareEqual(
+  { lines: [{ id: "a", dose: "1" }] },
+  { lines: [{ id: "a", dose: "2" }] },
+  { key: (item) => item.id },
+);
+const lineId: string = shared.lines[0].id;
+void lineId;

@@ -31,7 +31,7 @@ import { flushSync } from "react-dom";
 import { createDraftStore } from "../../dist/index.js";
 import { liftInto, useDraftStore } from "../../dist/react.js";
 
-const draftKalam = createKalam(editor), store = createDraftStore({ initial: 0 });
+const draftKalam = createKalam(editor), mirrorKalam = createKalam(editor), store = createDraftStore({ initial: 0 });
 draftKalam.subscribe("derived", liftInto(store, (snapshot) => store.set(snapshot.revision)));
 store.bind(draftKalam);
 let redraw = () => {}, mirrored = { current: 0 };
@@ -39,7 +39,7 @@ function ViaStore() { const revision = useDraftStore(store); const [, setTick] =
 function Mirror() {
   const [revision, setRevision] = useState(0), [, setTick] = useState(0);
   mirrored.current = revision; redraw = () => setTick((n) => n + 1);
-  useKalamDerived(draftKalam, (snapshot) => { setRevision(snapshot.revision); mirrored.current = snapshot.revision; });
+  useKalamDerived(mirrorKalam, (snapshot) => { setRevision(snapshot.revision); mirrored.current = snapshot.revision; });
   return <Slow revision={revision} />;
 }
 window.mountDraft = (mode) => { createRoot(document.getElementById("root")).render(mode === "store" ? <ViaStore /> : <Mirror />); };
@@ -49,6 +49,35 @@ window.urgentDrawThenSave = (mode) => {
   flushSync(() => redraw());
   draftKalam.flush();
   return { saved: mode === "store" ? store.get() : mirrored.current, typed: draftKalam.snapshot().revision };
+};
+
+// Flush mid-transition: useKalamValue must reach React urgently when flush() runs while its scheduled transition is
+// still rendering (the transition asked for the new value but has not committed it yet).
+import { useKalamValue } from "../../dist/react.js";
+const flushListeners = new Set();
+const flushEditor = {
+  state: { doc: { value: "a" }, selection: { from: 0, to: 0 } },
+  on: (_event, listener) => flushListeners.add(listener),
+  off: (_event, listener) => flushListeners.delete(listener),
+  getJSON: () => ({ value: flushEditor.state.doc.value }),
+  change() {
+    const value = flushEditor.state.doc.value === "a" ? "b" : "a";
+    flushEditor.state = { doc: { value }, selection: { from: 0, to: 0 } };
+    for (const listener of [...flushListeners]) listener({ transaction: { docChanged: true } });
+  },
+};
+const flushKalam = createKalam(flushEditor);
+function SlowRule({ value }) { busy(4); return <p>{value}</p>; }
+function SlowValue({ value }) { return <div id="flush-value" data-value={value}>{Array.from({ length: 60 }, (_, i) => <SlowRule key={i} value={value} />)}</div>; }
+function ViaKalamValue() { const value = useKalamValue(flushKalam, (snapshot) => snapshot.json.value, { initial: "a" }); return <SlowValue value={value} />; }
+window.mountFlushValue = () => { createRoot(document.getElementById("root")).render(<ViaKalamValue />); };
+window.changeFlush = () => flushEditor.change();
+/** Flushes synchronously while the transition is still rendering, and answers the drawn value straight after. */
+window.flushValueAndRead = () => {
+  flushSync(() => {
+    flushKalam.flush();
+  });
+  return document.getElementById("flush-value")?.getAttribute("data-value");
 };
 
 // Slices: a shell that draws nothing of the draft, and one component per field, each subscribed to its own slice.

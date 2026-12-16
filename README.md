@@ -31,8 +31,9 @@ as you type, trying every type size until it fits the page. That is about 20 to 
 one keystroke. Then:
 
 - **Switch Kalam off** and feel the same presses run inside each key.
-- **Press “Time it both ways.”** A typist adds one line at 150 words a minute, twice. In headless Chromium on the
-  author's laptop, a letter typically took 272 ms to appear without Kalam and 33 ms with it. The page measures yours.
+- **Press “Time it both ways.”** A typist adds one line at 150 words a minute, twice. In three runs in headless Chromium
+  on the author's laptop, a letter typically took 230 to 520 ms to appear without Kalam, and 23 to 37 ms with it. The
+  page measures yours.
 - **Jam a press.** It throws; the other two still print.
 - **File the story in mid-sentence.** `flush()` makes the page catch up before the copy leaves.
 
@@ -89,7 +90,11 @@ sequenceDiagram
 | nothing, but move the selection | only listeners that asked: `subscribe(…, { selection: true })` |
 
 Every listener in a run gets the same frozen `snapshot`: the document, its JSON (read once, when first asked for), the
-selection, and `memo(key, derive)`, which computes a value once for all of them.
+selection, and `memo`, which computes a value once for all of them: `memo(countWords)`, or `memo("words", …)` when the
+function is written inline.
+
+If the listeners together take longer than `sliceMs`, Kalam stops between two of them to let the browser take a key.
+When you press one, the rest wait for the next run, and go first in it.
 
 ## Options
 
@@ -97,6 +102,7 @@ selection, and `memo(key, derive)`, which computes a value once for all of them.
 createKalam(editor, {
   quietMs: 50, // the pause that starts derived work
   deadlineMs: 150, // the longest it waits while you keep typing
+  sliceMs: 8, // after this long, let the browser breathe before the next listener
   normalize: (raw) => toMyDocument(raw), // shapes the JSON once, before anyone sees it
   onFailure: ({ phase, error }) => log(phase, error), // a listener threw; the rest still ran
   scheduler, // frames, timers and a clock: replace them in tests
@@ -132,6 +138,13 @@ const title = useDraftStore(draft, (note) => note.title); // redraws only when t
 save(draft.get()); // always the latest value, whatever React has drawn
 ```
 
+`shareEqual` keeps every part that did not change as the same object, so `memo` components skip it. For lists that are
+reordered, tell it what makes an item the same one:
+
+```ts
+share: (current, next) => shareEqual(current, next, { key: (line) => line.id });
+```
+
 ## When something breaks
 
 Give Kalam a bad argument and it throws a `KalamError` at once, with a `code`: `INVALID_EDITOR`, `INVALID_OPTIONS`,
@@ -139,6 +152,9 @@ Give Kalam a bad argument and it throws a `KalamError` at once, with a `code`: `
 
 After that, nothing your listeners do gets out. A throw is caught, reported to `onFailure` with its `phase` and
 `revision`, and the next listener runs. Set `onFailure`: without it, failures are silent.
+
+If `normalize` throws, listeners keep getting the last document that worked. If the editor cannot be read, Kalam tries
+again a few times.
 
 <details>
 <summary><b>The six Symlab guarantees, and the test file that attacks each one</b></summary>
@@ -156,11 +172,10 @@ After that, nothing your listeners do gets out. A throw is caught, reported to `
 
 ## What it will not do
 
-- **Make slow work fast.** All due listeners run in one go, and the page waits while they do. Kalam chooses the moment.
-- **Run in a hidden tab.** Derived work waits for a painted frame, and hidden tabs paint none. If changes can arrive
-  there, from collaborators for example, call `flush()` on `visibilitychange` or on your own timer.
-- **Urgently redraw a `useKalamValue` that React is already drawing.** After a flush it can show the old value until
-  React finishes. Read `kalam.flush()` or a draft store when it matters.
+- **Make slow work fast.** Kalam chooses the moment, and can pause between listeners, but not inside one. A listener that
+  takes 60 ms still holds the page for 60 ms.
+- **Paint in a hidden tab.** Derived work runs there, but browsers slow the timers of hidden tabs, so it can be a second
+  or more late. Call `flush()` on `visibilitychange` if that matters.
 - **Manage your app's state,** undo history or collaboration.
 
 ## How fast is Kalam itself?
@@ -180,7 +195,7 @@ Node 24.14 on Windows, one run of `npm run bench`. This is Kalam's own cost, wit
 - ES modules only, with types. Node 22+ for development. React 18+ is an optional peer, used only by `/react`.
 - TipTap is not a dependency: Kalam uses `state`, `on`, `off` and `getJSON`, and accepts any object that has them. The
   [Symlab game](https://fahara02.github.io/Symlab/) attaches it to a plain `<textarea>`.
-- The public API is frozen at 1.0 under Semantic Versioning. Anything imported from inside `dist/` is private.
+- The public API follows Semantic Versioning; [CHANGELOG.md](./CHANGELOG.md) says what changed. Anything imported from inside `dist/` is private.
 - The source is nine small files in [`src/`](src). Start with [`kalam.ts`](src/kalam.ts).
 
 To work on it: `npm install`, then `npm run check` for everything CI runs, or `npm run lab:build` and serve

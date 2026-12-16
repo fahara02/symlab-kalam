@@ -68,7 +68,7 @@ test("throwing normalize/getJSON hooks and failure hooks are contained", () => {
     editor.type("a");
     kalam.flush();
   });
-  assert.deepEqual(seen, [undefined]);
+  assert.deepEqual(seen, [], "with no previously normalized document the failed run is skipped");
   assert.ok(failures.some((failure) => failure.phase === "normalize"));
   assert.ok(failures.some((failure) => failure.phase === "host"));
 });

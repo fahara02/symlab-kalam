@@ -8,6 +8,8 @@ import type { FailureReporter } from "./snapshot.js";
 const QUIET_MS = 50;
 // constant: the longest derived state may lag the document while typing continues (ms)
 const DEADLINE_MS = 150;
+// constant: time budget for one scheduled slice before yielding between listeners (ms)
+const SLICE_MS = 8;
 
 /** Resolved runtime configuration read once when Kalam attaches. */
 export interface Config<J> {
@@ -19,6 +21,8 @@ export interface Config<J> {
   readonly quietMs: number;
   /** Longest a change waits for derived delivery while typing continues, in milliseconds. */
   readonly deadlineMs: number;
+  /** Time budget for one scheduled slice before yielding between listeners, in milliseconds. */
+  readonly sliceMs: number;
   /** Optional normalization applied once per document JSON read. */
   readonly normalize: ((raw: unknown) => J) | undefined;
   /** Contained failure reporter. */
@@ -108,6 +112,7 @@ export function resolveConfig<J>(options: KalamOptions<J>): Config<J> {
     fallback: options.scheduler ? browserScheduler() : scheduler,
     quietMs: readDuration(options.quietMs, "quietMs", QUIET_MS, true),
     deadlineMs: readDuration(options.deadlineMs, "deadlineMs", DEADLINE_MS, false),
+    sliceMs: readDuration(options.sliceMs, "sliceMs", SLICE_MS, true),
     normalize: options.normalize,
     report: failureReporter(options.onFailure),
   };

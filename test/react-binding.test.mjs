@@ -101,6 +101,29 @@ test("the draft store: a key during a long lift render paints at once, and a sav
   assert.ok(store.key <= 50, `the key paints within 50 ms during the lift's render (${store.key} ms)`);
 });
 
+test("useKalamValue: a flush mid-transition reaches React urgently and draws the new value", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<div id="root"></div>`);
+    await page.addScriptTag({ content: bundle });
+    await page.evaluate(() => window.mountFlushValue());
+    await page.waitForTimeout(800); // the initial slow render (60 children of 4 ms) is done
+    const value = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          window.changeFlush();
+          setTimeout(() => {
+            resolve(window.flushValueAndRead());
+          }, 120);
+        }),
+    );
+    assert.equal(value, "b");
+  } finally {
+    await browser.close();
+  }
+});
+
 test("slices: a change to one field redraws only that field's component, never the shell or the other fields", async () => {
   const browser = await chromium.launch();
   try {

@@ -7,6 +7,8 @@ export interface Scheduler {
   frame(run: () => void): () => void;
   /** Calls `run` after `ms` milliseconds as a macrotask; answers a cancel. */
   timeout(run: () => void, ms: number): () => void;
+  /** Calls `run` in a new task, yielding to input where supported; answers a cancel or a promise. */
+  yield?(run: () => void): (() => void) | PromiseLike<void>;
   /** A monotonic clock in milliseconds. */
   now(): number;
 }
@@ -26,11 +28,14 @@ export interface Snapshot<J = unknown> {
   readonly revision: number;
   /** The ProseMirror document node (immutable). */
   readonly doc: object;
-  /** The document's JSON (after `normalize`), read once, on first use. Plain values are frozen. */
+  /** The document's JSON, read once: on first use, or before the run when there is a `normalize`. Plain values are
+   * frozen. When `normalize` throws, this is the last document that normalized. */
   readonly json: J;
   /** The selection when this snapshot was delivered. */
   readonly selection: { readonly from: number; readonly to: number };
   /** A value derived from this document, computed once per document whoever asks (a text index, a word count). */
+  memo<T>(derive: (snapshot: Snapshot<J>) => T): T;
+  /** A value derived from this document under a shared key, computed once per document whoever asks. */
   memo<T>(key: string, derive: (snapshot: Snapshot<J>) => T): T;
 }
 
@@ -58,6 +63,8 @@ export interface KalamOptions<J = unknown> {
   readonly quietMs?: number;
   /** The longest a change waits for derived work while typing continues (ms). Default: 150. */
   readonly deadlineMs?: number;
+  /** Time budget for one scheduled slice before yielding between listeners (ms). Default: 8. */
+  readonly sliceMs?: number;
   /** Applied once to each document's JSON before any subscriber sees it. */
   readonly normalize?: (raw: unknown) => J;
   /** Receives failures contained by Kalam: a throwing listener, hook, scheduler or host callback. */

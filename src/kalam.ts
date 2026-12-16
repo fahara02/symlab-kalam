@@ -6,8 +6,9 @@
  * run here, and should be rare) -> the browser paints -> after that frame and a quiet gap (`quietMs`, default 50 ms, so
  * the work lands between keystrokes and never inside the input-to-next-frame window T10 measures) each `derived`
  * subscriber runs once with the latest snapshot. While typing continues the gap restarts, but no change waits longer
- * than `deadlineMs` (default 150 ms) after the first pending one. `flush()` runs all pending work at once; a save, a
- * sign, a pick and a navigation call it first, so they always carry the last keystroke.
+ * than `deadlineMs` (default 150 ms) after the first pending one; when no frame arrives after a short grace past the
+ * deadline (a hidden tab), the deadline wins and the work runs anyway. `flush()` runs all pending work at once; a save,
+ * a sign, a pick and a navigation call it first, so they always carry the last keystroke.
  */
 import type {
   Delivery,
@@ -15,34 +16,51 @@ import type {
   Kalam,
   KalamOptions,
   Priority,
-  Scheduler,
   Snapshot,
   StoreLike,
   SubscribeOptions,
 } from "./contracts.js";
 import { KalamError } from "./errors.js";
-import { newData, view, type FailureReporter, type SnapshotData } from "./snapshot.js";
+import { invokeCancel, nowOf, scheduleFrame, scheduleTask, scheduleTimeout } from "./scheduler.js";
+import { newData, view, type NormalizedCache, type SnapshotData } from "./snapshot.js";
 import { resolveConfig, validateEditor, type Config } from "./validation.js";
 
 const SCHEDULED: Delivery = Object.freeze({ flushed: false });
 const FLUSHED: Delivery = Object.freeze({ flushed: true });
+const FRAME_GRACE_MS = 16;
+const RETRY_BASE_MS = 16;
+const MAX_SNAPSHOT_RETRIES = 4;
 
 interface Entry<J> {
   readonly listener: (snapshot: Snapshot<J>, delivery: Delivery) => void;
   readonly selection: boolean;
   due: boolean;
+  /** Which transaction first made it due: the longest-waiting listener runs first. */
+  since: number;
 }
 
 type PaintListener = (transaction: { readonly docChanged: boolean }) => void;
 type TransactionProps = { readonly transaction: { readonly docChanged: boolean } };
 
+interface SliceTask<J> {
+  readonly entries: readonly Entry<J>[];
+  readonly snapshot: Snapshot<J>;
+  readonly generation: number;
+  next: number;
+  delivery: Delivery;
+}
+
+type CancelKey = "frame" | "timer" | "grace" | "retry" | "slice";
 interface Runtime<J> {
   readonly editor: EditorLike;
   readonly config: Config<J>;
   readonly derived: Set<Entry<J>>;
   readonly paint: Set<PaintListener>;
   readonly stores: Set<StoreLike>;
+  readonly lastJson: NormalizedCache<J>;
+  readonly cancels: Partial<Record<CancelKey, () => void>>;
   revision: number;
+  generation: number;
   heldDoc: object;
   held: SnapshotData<J> | undefined;
   lastSnapshot: Snapshot<J> | undefined;
@@ -51,8 +69,8 @@ interface Runtime<J> {
   destroyed: boolean;
   delivering: boolean;
   flushRequested: boolean;
-  cancelFrame: (() => void) | undefined;
-  cancelTimer: (() => void) | undefined;
+  retryAttempts: number;
+  slice: SliceTask<J> | undefined;
   transactionListener: (props: TransactionProps) => void;
 }
 
@@ -71,7 +89,9 @@ function initRuntime<J>(editor: EditorLike, config: Config<J>): Runtime<J> {
     derived: new Set(),
     paint: new Set(),
     stores: new Set(),
+    lastJson: { value: undefined, has: false },
     revision: 0,
+    generation: 0,
     heldDoc: editor.state.doc,
     held: undefined,
     lastSnapshot: undefined,
@@ -80,99 +100,34 @@ function initRuntime<J>(editor: EditorLike, config: Config<J>): Runtime<J> {
     destroyed: false,
     delivering: false,
     flushRequested: false,
-    cancelFrame: undefined,
-    cancelTimer: undefined,
+    retryAttempts: 0,
+    slice: undefined,
+    cancels: {},
     transactionListener: () => undefined,
   };
 }
 
-function invokeCancel(config: Config<unknown>, cancel: (() => void) | undefined): void {
-  if (!cancel) return;
-  try {
-    cancel();
-  } catch (error) {
-    config.report({ phase: "scheduler", error, option: "cancel" });
-  }
-}
-
-function scheduleFrameWith(scheduler: Scheduler, run: () => void): () => void {
-  const cancel = scheduler.frame(run);
-  if (!isFunction(cancel)) throw new TypeError("Scheduler.frame must return a cancel function.");
-  return cancel;
-}
-
-function scheduleFrame<J>(runtime: Runtime<J>, run: () => void): (() => void) | undefined {
-  try {
-    return scheduleFrameWith(runtime.config.scheduler, run);
-  } catch (error) {
-    runtime.config.report({ phase: "scheduler", error, option: "frame" });
-    if (runtime.config.scheduler === runtime.config.fallback) return undefined;
-    try {
-      return scheduleFrameWith(runtime.config.fallback, run);
-    } catch (fallbackError) {
-      runtime.config.report({ phase: "scheduler", error: fallbackError, option: "frame" });
-      return undefined;
-    }
-  }
-}
-
-function scheduleTimeoutWith(scheduler: Scheduler, run: () => void, wait: number): () => void {
-  const cancel = scheduler.timeout(run, wait);
-  if (!isFunction(cancel)) throw new TypeError("Scheduler.timeout must return a cancel function.");
-  return cancel;
-}
-
-function scheduleTimeout<J>(runtime: Runtime<J>, run: () => void, wait: number): (() => void) | undefined {
-  try {
-    return scheduleTimeoutWith(runtime.config.scheduler, run, wait);
-  } catch (error) {
-    runtime.config.report({ phase: "scheduler", error, option: "timeout" });
-    if (runtime.config.scheduler === runtime.config.fallback) return undefined;
-    try {
-      return scheduleTimeoutWith(runtime.config.fallback, run, wait);
-    } catch (fallbackError) {
-      runtime.config.report({ phase: "scheduler", error: fallbackError, option: "timeout" });
-      return undefined;
-    }
-  }
-}
-
-function nowOf<J>(runtime: Runtime<J>): number {
-  try {
-    const now = runtime.config.scheduler.now();
-    if (typeof now !== "number" || !Number.isFinite(now)) {
-      throw new TypeError("Scheduler.now must return a finite number.");
-    }
-    return now;
-  } catch (error) {
-    runtime.config.report({ phase: "scheduler", error, option: "now" });
-    if (runtime.config.scheduler === runtime.config.fallback) return Date.now();
-    return nowFromFallback(runtime.config.fallback, runtime.config.report);
-  }
-}
-
-function nowFromFallback(scheduler: Scheduler, report: FailureReporter): number {
-  try {
-    const now = scheduler.now();
-    return typeof now === "number" && Number.isFinite(now) ? now : Date.now();
-  } catch (error) {
-    report({ phase: "scheduler", error, option: "now" });
-    return Date.now();
-  }
-}
-
 function cancelTimers<J>(runtime: Runtime<J>): void {
-  invokeCancel(runtime.config, runtime.cancelFrame);
-  invokeCancel(runtime.config, runtime.cancelTimer);
-  runtime.cancelFrame = undefined;
-  runtime.cancelTimer = undefined;
+  for (const key of Object.keys(runtime.cancels) as CancelKey[]) {
+    invokeCancel(runtime.config, runtime.cancels[key]);
+    runtime.cancels[key] = undefined;
+  }
+  runtime.slice = undefined;
+}
+
+function abandonScheduled<J>(runtime: Runtime<J>): void {
+  invokeCancel(runtime.config, runtime.cancels.slice);
+  invokeCancel(runtime.config, runtime.cancels.retry);
+  runtime.cancels.slice = undefined;
+  runtime.cancels.retry = undefined;
+  runtime.slice = undefined;
+  runtime.retryAttempts = 0;
 }
 
 function dataOf<J>(runtime: Runtime<J>): SnapshotData<J> {
   const doc = runtime.editor.state.doc;
   if (doc !== runtime.heldDoc) {
     runtime.heldDoc = doc;
-    runtime.revision += 1;
     runtime.held = undefined;
   }
   runtime.held ??= newData({
@@ -181,6 +136,7 @@ function dataOf<J>(runtime: Runtime<J>): SnapshotData<J> {
     read: () => runtime.editor.getJSON(),
     normalize: runtime.config.normalize,
     report: runtime.config.report,
+    cache: runtime.lastJson,
   });
   return runtime.held;
 }
@@ -197,26 +153,33 @@ function snapshotOf<J>(runtime: Runtime<J>): Snapshot<J> {
   }
 }
 
-function attemptSnapshot<J>(runtime: Runtime<J>): Snapshot<J> | undefined {
-  try {
-    return snapshotOf(runtime);
-  } catch {
-    return undefined;
-  }
+function armFrameGrace<J>(runtime: Runtime<J>): void {
+  if (runtime.cancels.grace) return;
+  const base = runtime.firstPendingAt ?? nowOf(runtime.config);
+  const wait = Math.max(0, base + runtime.config.deadlineMs + FRAME_GRACE_MS - nowOf(runtime.config));
+  runtime.cancels.grace = scheduleTimeout(
+    runtime.config,
+    () => {
+      runtime.cancels.grace = undefined;
+      runDue(runtime);
+    },
+    wait,
+  );
 }
 
 function arm<J>(runtime: Runtime<J>): void {
   if (runtime.destroyed) return;
-  const now = nowOf(runtime);
+  const now = nowOf(runtime.config);
   runtime.firstPendingAt ??= now;
   const wait = Math.max(0, Math.min(runtime.config.quietMs, runtime.firstPendingAt + runtime.config.deadlineMs - now));
-  if (runtime.cancelTimer) invokeCancel(runtime.config, runtime.cancelTimer);
-  // The timer may fire before the paint frame only if the deadline is already past; the work then waits for the frame.
-  runtime.cancelTimer = scheduleTimeout(
-    runtime,
+  if (runtime.cancels.timer) invokeCancel(runtime.config, runtime.cancels.timer);
+  // When no frame arrives within the grace past the deadline (a hidden tab), the grace timer runs the work anyway.
+  runtime.cancels.timer = scheduleTimeout(
+    runtime.config,
     () => {
-      runtime.cancelTimer = undefined;
+      runtime.cancels.timer = undefined;
       if (runtime.framed) runDue(runtime);
+      else armFrameGrace(runtime);
     },
     wait,
   );
@@ -240,8 +203,97 @@ function deliverEntry<J>(runtime: Runtime<J>, entry: Entry<J>, current: Snapshot
   return FLUSHED;
 }
 
-function clearDue<J>(entries: readonly Entry<J>[]): void {
+function clearRun<J>(entries: readonly Entry<J>[]): void {
   for (const entry of entries) entry.due = false;
+}
+
+/**
+ * What is due, longest-waiting first. A key pressed between slices sends the rest of a run back to wait, so without
+ * this order the last listeners would never run while someone types.
+ */
+function dueEntries<J>(runtime: Runtime<J>): Entry<J>[] {
+  return [...runtime.derived].filter((entry) => entry.due).sort((a, b) => a.since - b.since);
+}
+
+function shouldPause<J>(runtime: Runtime<J>, task: SliceTask<J>, startedAt: number): boolean {
+  if (task.next >= task.entries.length || task.delivery.flushed) return false;
+  return nowOf(runtime.config) - startedAt >= runtime.config.sliceMs;
+}
+
+function pauseSlice<J>(runtime: Runtime<J>, task: SliceTask<J>): void {
+  runtime.slice = task;
+  const run = (): void => {
+    if (runtime.slice !== task) return;
+    runtime.slice = undefined;
+    runtime.cancels.slice = undefined;
+    if (!runtime.destroyed) runSlice(runtime, task);
+  };
+  runtime.cancels.slice = scheduleTask(runtime.config, run);
+}
+
+function deliverable<J>(runtime: Runtime<J>, entry: Entry<J> | undefined): entry is Entry<J> {
+  return Boolean(entry?.due && !runtime.destroyed && runtime.derived.has(entry));
+}
+
+function runSlice<J>(runtime: Runtime<J>, task: SliceTask<J>): void {
+  const startedAt = nowOf(runtime.config);
+  runtime.delivering = true;
+  try {
+    while (task.next < task.entries.length) {
+      const entry = task.entries[task.next];
+      task.next += 1;
+      if (!deliverable(runtime, entry)) continue;
+      task.delivery = deliverEntry(runtime, entry, task.snapshot, task.delivery);
+      if (runtime.destroyed || runtime.generation !== task.generation) return;
+      if (shouldPause(runtime, task, startedAt)) {
+        pauseSlice(runtime, task);
+        return;
+      }
+    }
+  } finally {
+    runtime.delivering = false;
+    runtime.flushRequested = false;
+  }
+}
+
+function scheduleSnapshotRetry<J>(runtime: Runtime<J>, due: Entry<J>[], delivery: Delivery): void {
+  if (runtime.retryAttempts >= MAX_SNAPSHOT_RETRIES) {
+    runtime.retryAttempts = 0;
+    clearRun(due);
+    return;
+  }
+  const wait = RETRY_BASE_MS * 2 ** runtime.retryAttempts;
+  runtime.retryAttempts += 1;
+  runtime.cancels.retry = scheduleTimeout(
+    runtime.config,
+    () => {
+      runtime.cancels.retry = undefined;
+      runDue(runtime, delivery);
+    },
+    wait,
+  );
+  if (runtime.cancels.retry) return;
+  runtime.retryAttempts = 0;
+  clearRun(due);
+}
+
+function takeSnapshot<J>(runtime: Runtime<J>, due: Entry<J>[], delivery: Delivery): Snapshot<J> | undefined {
+  let current: Snapshot<J> | undefined;
+  try {
+    current = snapshotOf(runtime);
+  } catch {
+    current = undefined;
+  }
+  if (!current) {
+    scheduleSnapshotRetry(runtime, due, delivery);
+    return undefined;
+  }
+  if (runtime.held && !runtime.held.valid()) {
+    clearRun(due);
+    return undefined;
+  }
+  runtime.retryAttempts = 0;
+  return current;
 }
 
 function runDue<J>(runtime: Runtime<J>, delivery: Delivery = SCHEDULED): void {
@@ -252,21 +304,11 @@ function runDue<J>(runtime: Runtime<J>, delivery: Delivery = SCHEDULED): void {
   cancelTimers(runtime);
   runtime.firstPendingAt = undefined;
   if (runtime.destroyed) return;
-  const due = [...runtime.derived].filter((entry) => entry.due);
+  const due = dueEntries(runtime);
   if (due.length === 0) return;
-  const current = attemptSnapshot(runtime);
-  if (!current) {
-    clearDue(due);
-    return;
-  }
-  runtime.delivering = true;
-  let currentDelivery = delivery;
-  try {
-    for (const entry of due) currentDelivery = deliverEntry(runtime, entry, current, currentDelivery);
-  } finally {
-    runtime.delivering = false;
-    runtime.flushRequested = false;
-  }
+  const current = takeSnapshot(runtime, due, delivery);
+  if (!current) return;
+  runSlice(runtime, { entries: due, snapshot: current, generation: runtime.generation, next: 0, delivery });
 }
 
 function notifyPaint<J>(runtime: Runtime<J>, transaction: { readonly docChanged: boolean }): void {
@@ -283,6 +325,7 @@ function markDue<J>(runtime: Runtime<J>, transaction: { readonly docChanged: boo
   let any = false;
   for (const entry of runtime.derived) {
     if (transaction.docChanged || entry.selection) {
+      if (!entry.due) entry.since = runtime.generation;
       entry.due = true;
       any = true;
     }
@@ -292,30 +335,40 @@ function markDue<J>(runtime: Runtime<J>, transaction: { readonly docChanged: boo
 
 function scheduleAfterPaint<J>(runtime: Runtime<J>): void {
   runtime.framed = false;
-  if (runtime.cancelFrame) invokeCancel(runtime.config, runtime.cancelFrame);
-  runtime.cancelFrame = scheduleFrame(runtime, () => {
-    runtime.cancelFrame = undefined;
+  if (runtime.cancels.frame) return;
+  runtime.cancels.frame = scheduleFrame(runtime.config, () => {
+    runtime.cancels.frame = undefined;
     runtime.framed = true;
-    // A frame callback runs before the browser paints that frame, so overdue work goes to a macrotask after it.
-    if (!runtime.cancelTimer) {
-      runtime.cancelTimer = scheduleTimeout(
-        runtime,
-        () => {
-          runtime.cancelTimer = undefined;
-          runDue(runtime);
-        },
-        0,
-      );
+    if (runtime.cancels.timer) return;
+    if (runtime.cancels.grace) {
+      invokeCancel(runtime.config, runtime.cancels.grace);
+      runtime.cancels.grace = undefined;
     }
+    // A frame callback runs before the browser paints that frame, so overdue work goes to a macrotask after it.
+    runtime.cancels.timer = scheduleTimeout(
+      runtime.config,
+      () => {
+        runtime.cancels.timer = undefined;
+        runDue(runtime);
+      },
+      0,
+    );
   });
-  if (!runtime.cancelFrame) runtime.framed = true;
+  if (!runtime.cancels.frame) runtime.framed = true;
 }
 
 function onTransaction<J>(runtime: Runtime<J>, props: TransactionProps): void {
   if (runtime.destroyed || runtime.editor.isDestroyed) return;
+  if (props.transaction.docChanged) {
+    runtime.revision += 1;
+    runtime.held = undefined;
+  }
   notifyPaint(runtime, props.transaction);
+  // A transaction nobody waits for (the caret moved) leaves a paused run or a retry to finish.
   if (!markDue(runtime, props.transaction)) return;
-  // Derived work never runs before this transaction's paint frame.
+  runtime.generation += 1;
+  abandonScheduled(runtime);
+  // Derived work never runs before this transaction's paint frame, unless the deadline grace wins in a hidden tab.
   scheduleAfterPaint(runtime);
   arm(runtime);
 }
@@ -347,6 +400,7 @@ function subscribe<J>(
     listener: listener as (snapshot: Snapshot<J>, delivery: Delivery) => void,
     selection: Boolean(options.selection),
     due: false,
+    since: 0,
   };
   runtime.derived.add(entry);
   return () => {

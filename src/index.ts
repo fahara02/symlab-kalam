@@ -38,4 +38,5 @@ export {
   type DraftReader,
   type DraftStore,
   type DraftStoreOptions,
+  type ShareOptions,
 } from "./store.js";

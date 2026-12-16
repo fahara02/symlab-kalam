@@ -132,7 +132,7 @@ function printEdition(index: number, story: Story): void {
   textOnPage = story.text;
 }
 
-function pressesRan(from: number, flushed: boolean): void {
+function pressRan(from: number, flushed: boolean): void {
   const to = performance.now();
   runCount += 1;
   const mark = marks.at(-1);
@@ -141,7 +141,7 @@ function pressesRan(from: number, flushed: boolean): void {
     mark.flushed ||= flushed;
   }
   if (last) {
-    last.pressFrom = from;
+    last.pressFrom ||= from;
     last.pressTo = to;
   }
   byId("count").textContent = `${keyCount} keystrokes, ${runCount} press runs`;
@@ -160,19 +160,20 @@ function attachKalam(): () => void {
         `onFailure reported “${(error as Error).message}” (${phase}). The broadsheet and the pocket edition still printed.`,
       ),
   });
-  let from = 0;
-  desk.subscribe("derived", () => {
-    from = performance.now();
-  });
   EDITIONS.forEach((_plan, index) => {
-    desk.subscribe("derived", (snapshot) => {
-      printEdition(
-        index,
-        snapshot.memo("story", ({ json }) => storyOf(json.blocks)),
-      );
+    desk.subscribe("derived", (snapshot, delivery) => {
+      // Kalam may let a key in between two presses, so each one is timed by itself.
+      const from = performance.now();
+      try {
+        printEdition(
+          index,
+          snapshot.memo("story", ({ json }) => storyOf(json.blocks)),
+        );
+      } finally {
+        pressRan(from, delivery.flushed);
+      }
     });
   });
-  desk.subscribe("derived", (_snapshot, delivery) => pressesRan(from, delivery.flushed));
   kalam = desk;
   return () => {
     desk.destroy();
@@ -190,7 +191,7 @@ function attachPlainListener(): () => void {
     } catch (error) {
       report(`“${(error as Error).message}” was thrown inside the keystroke, and the pocket edition never printed.`);
     }
-    pressesRan(from, false);
+    pressRan(from, false);
   };
   editor.on("transaction", listener);
   return () => {

@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam"><img src="https://img.shields.io/npm/v/@fhr-den/symlab-kalam?style=for-the-badge&color=0bb5e0" alt="npm version" /></a>
+  <a href="https://fahara02.github.io/symlab-kalam/"><img src="https://img.shields.io/badge/lab-live-0f2f56?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Kalam lab" /></a>
   <img src="https://img.shields.io/badge/prosemirror%20%2F%20tiptap-3.31-0f2f56?style=for-the-badge" alt="ProseMirror / TipTap" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
 </p>

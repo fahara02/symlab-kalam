@@ -1,5 +1,5 @@
 {
-  "name": "kalam-editor",
+  "name": "symlab-kalam",
   "version": "0.2.1",
   "description": "Paint-first keystrokes for ProseMirror/TipTap editors: derived work deferred, coalesced and read once",
   "type": "module",

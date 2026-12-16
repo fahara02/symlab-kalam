@@ -43,6 +43,46 @@ function delivered(delivery: Delivery, deliver: () => void): void {
   else startTransition(deliver);
 }
 
+interface DrawnState<S, U> {
+  readonly source: S;
+  readonly value: U;
+}
+
+interface Drawn<S, U> {
+  readonly shown: DrawnState<S, U>;
+  readonly ask: (next: U, delivery: Delivery, equal: (a: U, b: U) => boolean) => void;
+  /** Draws what was last asked for urgently, if React has not committed it yet. */
+  readonly settle: () => void;
+}
+
+/**
+ * Shared draw tracking for both hooks: `committed` is what React last rendered, `asked` is what it was last asked to
+ * draw. A flush redraws anything not both committed and asked for; a scheduled delivery redraws anything not already
+ * asked for.
+ */
+function useDrawn<S, U>(source: S, initial: () => U): Drawn<S, U> {
+  const [shown, setShown] = useState<DrawnState<S, U>>(() => ({ source, value: initial() }));
+  const currentSource = useRef(source);
+  currentSource.current = source;
+  const committed = useRef(shown.value);
+  const asked = useRef(shown.value);
+  useLayoutEffect(() => {
+    committed.current = shown.value;
+  });
+  const ask = (next: U, delivery: Delivery, equal: (a: U, b: U) => boolean): void => {
+    const sameCommitted = equal(committed.current, next);
+    const sameAsked = equal(asked.current, next);
+    if (delivery.flushed ? sameCommitted && sameAsked : sameAsked) return;
+    asked.current = next;
+    const update = (): void => setShown({ source: currentSource.current, value: next });
+    delivered(delivery, update);
+  };
+  const settle = (): void => {
+    if (!Object.is(committed.current, asked.current)) setShown({ source: currentSource.current, value: asked.current });
+  };
+  return { shown, ask, settle };
+}
+
 /** A derived listener under the binding's rule, for a subscription made where a hook cannot be (the effect that creates
  * Kalam itself): scheduled deliveries run inside startTransition, a flush synchronously. */
 export function inTransition<J>(
@@ -90,21 +130,23 @@ export function useKalamValue<J, T>(
 ): T {
   const latest = useRef({ select, equal: options.equal ?? Object.is });
   latest.current = { select, equal: options.equal ?? Object.is };
-  const [value, setValue] = useState<T>(() => (kalam ? select(kalam.snapshot()) : options.initial));
-  const shown = useRef(value);
-  shown.current = value;
+  const drawn = useDrawn<Kalam<J> | null, T>(kalam, () => (kalam ? select(kalam.snapshot()) : options.initial));
   useEffect(() => {
     if (!kalam) return;
     const deliver = (snapshot: Snapshot<J>, delivery: Delivery): void => {
-      const next = latest.current.select(snapshot);
-      if (latest.current.equal(shown.current, next)) return;
-      shown.current = next;
-      delivered(delivery, () => setValue(next));
+      const { select: pick, equal } = latest.current;
+      drawn.ask(pick(snapshot), delivery, equal);
     };
     deliver(kalam.snapshot(), { flushed: false });
-    return kalam.subscribe("derived", deliver, { selection: options.selection });
+    const stop = kalam.subscribe("derived", deliver, { selection: options.selection });
+    // The scheduled run may be over while React is still drawing it: a flush then has nothing due, but must still draw.
+    const unbind = kalam.bindStore({ flush: drawn.settle });
+    return () => {
+      stop();
+      unbind();
+    };
   }, [kalam, options.selection]);
-  return value;
+  return drawn.shown.value;
 }
 
 /**
@@ -133,25 +175,11 @@ export function useDraftStore<T, U = T>(
   const pick = (value: T): U => (select ? select(value) : (value as unknown as U));
   const latest = useRef({ pick, equal });
   latest.current = { pick, equal };
-  const [shown, setShown] = useState<{ store: DraftReader<T>; value: U }>(() => ({ store, value: pick(store.get()) }));
-  // What React last committed, and what it was last asked to draw: a flush redraws only what has not been committed.
-  const committed = useRef(shown.value);
-  const asked = useRef(shown.value);
-  useLayoutEffect(() => {
-    committed.current = shown.value;
-  });
+  const drawn = useDrawn<DraftReader<T>, U>(store, () => pick(store.get()));
   useEffect(() => {
     const draw = (value: T, delivery: Delivery): void => {
       const { pick: read, equal: same } = latest.current;
-      const next = read(value);
-      // A slice equal to what was asked for redraws nothing: a keystroke elsewhere in the draft leaves this component alone.
-      if (delivery.flushed ? same(committed.current, next) && same(asked.current, next) : same(asked.current, next)) {
-        return;
-      }
-      asked.current = next;
-      const update = (): void => setShown({ store, value: next });
-      if (delivery.flushed) update();
-      else startTransition(update);
+      drawn.ask(read(value), delivery, same);
     };
     draw(store.get(), { flushed: true });
     return store.subscribe(draw);
@@ -160,5 +188,5 @@ export function useDraftStore<T, U = T>(
   // never answered from the old one; an equal slice is the object already drawn, so identity holds for memo boundaries.
   // Reading here is for display only: nothing that writes reads a rendered value.
   const now = pick(store.get());
-  return shown.store === store && equal(shown.value, now) ? shown.value : now;
+  return drawn.shown.source === store && equal(drawn.shown.value, now) ? drawn.shown.value : now;
 }

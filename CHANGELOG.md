@@ -3,6 +3,32 @@
 All notable changes to `@fhr-den/symlab-kalam` are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-17
+
+### Added
+
+- Long runs are cut into slices: after `sliceMs` (default 8) Kalam lets the browser take a key before the next listener.
+  Both sides of a pause see the same snapshot. `flush()` never pauses.
+- `memo(derive)` uses the function itself as the key. Two different functions under one text key are reported.
+- `shareEqual(previous, next, { key: (item) => item.id })` matches array items by key. Without it, one insert or removal
+  no longer makes every later item look changed.
+- `Scheduler.yield` is optional, for schedulers of your own.
+
+### Fixed
+
+- Derived work runs in a hidden tab, shortly after `deadlineMs`, instead of waiting for a frame that never comes.
+- `flush()` makes `useKalamValue` draw the latest value even while React is still drawing it as a transition.
+- If reading the editor fails for a moment, the waiting work is tried again instead of being dropped.
+- `revision` counts document changes, as documented, not documents that were read.
+- A view of a draft store tells its listeners only when its part changed.
+
+### Changed
+
+- When `normalize` throws, listeners get the last document that normalized, not the raw JSON. If there is none yet, the
+  run is skipped and reported.
+- Listeners that have waited longest run first. With equal waits they run in the order they subscribed, as before.
+- With a `normalize`, the document's JSON is read before each run, even if no listener asks for it.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

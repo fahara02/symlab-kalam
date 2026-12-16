@@ -138,7 +138,7 @@ test("a throwing onFailure hook is contained and delivery continues", () => {
   assert.deepEqual(seen, ["Rxa"]);
 });
 
-test("a throwing normalize hook is reported and subscribers still receive raw JSON", () => {
+test("a throwing normalize hook with no previous document skips the run and is reported", () => {
   const editor = editorOf();
   const failures = [];
   const seen = [];
@@ -151,8 +151,9 @@ test("a throwing normalize hook is reported and subscribers still receive raw JS
   kalam.subscribe("derived", (snapshot) => seen.push(text(snapshot)));
   editor.type("a");
   kalam.flush();
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, []);
   assert.equal(failures[0].phase, "normalize");
+  assert.equal(kalam.pending(), false);
 });
 
 test("a throwing getJSON is reported and snapshot.json returns undefined instead of throwing", () => {

@@ -52,17 +52,24 @@ test("failed store updates leave the previous value intact", () => {
   assert.deepEqual(store.get(), { count: 1 });
 });
 
-test("a failed normalize falls back to the same immutable raw revision", () => {
+test("a failed normalize falls back to the last document that normalized, never raw JSON", () => {
   const editor = editorOf();
   const failures = [];
+  let fail = false;
   const kalam = createKalam(editor, {
-    normalize() {
-      throw new Error("bad normalize");
+    normalize(raw) {
+      if (fail) throw new Error("bad normalize");
+      return { text: raw.content[0].content[0].text, meta: { tags: ["a"] } };
     },
     onFailure: (failure) => failures.push(failure),
   });
-  const snapshot = kalam.flush();
-  assert.equal(Object.isFrozen(snapshot.json), true);
-  assert.equal(snapshot.json.content[0].content[0].text, "Rx");
+  const first = kalam.flush();
+  assert.equal(Object.isFrozen(first.json), true);
+  assert.equal(first.json.text, "Rx");
+  fail = true;
+  editor.type("a");
+  const second = kalam.flush();
+  assert.equal(second.json, first.json);
+  assert.equal(second.json.text, "Rx", "the fallback is a normalized document, not the raw JSON");
   assert.equal(failures[0].phase, "normalize");
 });

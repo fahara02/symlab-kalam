@@ -82,14 +82,14 @@ function clock() {
 
 const text = (snapshot) => snapshot.json.content[0].content?.map((node) => node.text).join("") ?? "";
 
-test("derived work never runs before the keystroke's paint frame, even when its timers are long past", () => {
+test("derived work never runs before the keystroke's paint frame while the frame is in time", () => {
   const editor = editorOf(),
     time = clock();
   const kalam = createKalam(editor, { scheduler: time.scheduler });
   kalam.subscribe("derived", () => time.log.push("derived"));
   editor.type("a");
-  time.advance(1000);
-  assert.deepEqual(time.log, [], "no derived work before the paint, however long the frame takes under load");
+  time.advance(100);
+  assert.deepEqual(time.log, [], "no derived work before the paint while the deadline grace is still ahead");
   time.paint();
   assert.deepEqual(
     time.log,

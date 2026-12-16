@@ -49,7 +49,7 @@ test("a failing injected scheduler falls back and still delivers work", { timeou
   kalam.destroy();
 });
 
-test("a normalized read failure reports once per revision and later transactions still deliver", () => {
+test("a normalized read failure skips that run, reports once, and later transactions still deliver", () => {
   const editor = editorOf();
   const time = clock();
   const failures = [];
@@ -68,9 +68,11 @@ test("a normalized read failure reports once per revision and later transactions
   editor.type("a");
   time.paint();
   time.advance(200);
+  assert.deepEqual(seen, []);
+  assert.equal(failures.filter((failure) => failure.phase === "normalize").length, 1);
   editor.type("b");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa", "Rxab"]);
+  assert.deepEqual(seen, ["Rxab"]);
   assert.equal(failures.filter((failure) => failure.phase === "normalize").length, 1);
 });

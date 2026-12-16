@@ -54,12 +54,17 @@ export interface DraftStoreOptions<T, J = unknown> {
   readonly onFailure?: (failure: KalamFailure) => void;
 }
 
-interface ShareOptions {
+/** Options for structural sharing. */
+export interface ShareOptions<Item = Record<string, unknown>> {
+  /** Answers true for an object key whose value is taken from `next` whole, never walked. */
   readonly atomic?: (key: string) => boolean;
+  /** Reads an array item's key so items are matched by key instead of position. */
+  readonly key?: (item: Item) => unknown;
 }
 
 interface WalkState {
-  readonly options: ShareOptions;
+  readonly atomic: ((key: string) => boolean) | undefined;
+  readonly key: ((item: unknown) => unknown) | undefined;
   readonly active: Set<object>;
 }
 
@@ -84,12 +89,17 @@ function isPlain(value: unknown): value is Record<string, unknown> {
 
 /**
  * Structural sharing: answers `next`, except that every part deeply equal to the same part of `previous` is the previous
- * object (all of it, when nothing changed). Plain objects and arrays are walked (arrays by index); anything else is
- * compared with Object.is. A key `atomic` answers true for is never walked: its value is taken from `next` whole.
- * Cycles terminate by taking the cyclic target from `next`.
+ * object (all of it, when nothing changed). Plain objects and arrays are walked; arrays match by `key` when given, or
+ * else by their equal ends first; anything else is compared with Object.is. A key `atomic` answers true for is never
+ * walked: its value is taken from `next` whole. Cycles terminate by taking the cyclic target from `next`.
  */
-export function shareEqual<T>(previous: T, next: T, options: ShareOptions = {}): T {
-  return walk(previous, next, 0, { options, active: new Set() }) as T;
+export function shareEqual<T, Item = Record<string, unknown>>(
+  previous: T,
+  next: T,
+  options: ShareOptions<Item> = {},
+): T {
+  const key = options.key as unknown as ((item: unknown) => unknown) | undefined;
+  return walk(previous, next, 0, { atomic: options.atomic, key, active: new Set() }) as T;
 }
 
 function canWalk(before: unknown, state: WalkState): before is object {
@@ -104,10 +114,105 @@ function walk(before: unknown, after: unknown, depth: number, state: WalkState):
   return after;
 }
 
+function sameArray(before: unknown[], after: unknown[], out: unknown[]): boolean {
+  if (before.length !== after.length) return false;
+  for (let index = 0; index < before.length; index += 1) {
+    if (!Object.is(out[index], before[index])) return false;
+  }
+  return true;
+}
+
+function matchByKey(before: unknown[], after: unknown[], depth: number, state: WalkState): unknown[] {
+  const read = state.key as (item: unknown) => unknown;
+  // Only objects have keys to read; null, text and numbers are matched as themselves.
+  const keyOf = (item: unknown): unknown => (isRecord(item) ? read(item) : item);
+  const positions = new Map<unknown, number[]>();
+  for (let index = 0; index < before.length; index += 1) {
+    const key = keyOf(before[index]);
+    const list = positions.get(key);
+    if (list) list.push(index);
+    else positions.set(key, [index]);
+  }
+  return after.map((item) => {
+    const list = positions.get(keyOf(item));
+    const index = list?.shift();
+    if (index === undefined) return item;
+    return walk(before[index], item, depth + 1, state);
+  });
+}
+
+interface MatchRun {
+  readonly before: unknown[];
+  readonly after: unknown[];
+  readonly out: unknown[];
+  readonly depth: number;
+  readonly state: WalkState;
+}
+
+interface PrefixResult {
+  readonly prefix: number;
+  readonly mismatch: unknown;
+  readonly hasMismatch: boolean;
+}
+
+function matchPrefix(run: MatchRun): PrefixResult {
+  let prefix = 0;
+  while (prefix < run.before.length && prefix < run.after.length) {
+    const kept = walk(run.before[prefix], run.after[prefix], run.depth + 1, run.state);
+    if (!Object.is(kept, run.before[prefix])) return { prefix, mismatch: kept, hasMismatch: true };
+    run.out[prefix] = kept;
+    prefix += 1;
+  }
+  return { prefix, mismatch: undefined, hasMismatch: false };
+}
+
+function skipSameMismatch(prefix: number, beforeEnd: number, afterEnd: number, hasMismatch: boolean): boolean {
+  return hasMismatch && beforeEnd === prefix && afterEnd === prefix;
+}
+
+function matchSuffix(run: MatchRun, prefixResult: PrefixResult): { beforeEnd: number; afterEnd: number } {
+  let beforeEnd = run.before.length - 1;
+  let afterEnd = run.after.length - 1;
+  while (beforeEnd >= prefixResult.prefix && afterEnd >= prefixResult.prefix) {
+    if (skipSameMismatch(prefixResult.prefix, beforeEnd, afterEnd, prefixResult.hasMismatch)) break;
+    const kept = walk(run.before[beforeEnd], run.after[afterEnd], run.depth + 1, run.state);
+    if (!Object.is(kept, run.before[beforeEnd])) break;
+    run.out[afterEnd] = kept;
+    beforeEnd -= 1;
+    afterEnd -= 1;
+  }
+  return { beforeEnd, afterEnd };
+}
+
+function fillMiddle(run: MatchRun, prefixResult: PrefixResult, end: { beforeEnd: number; afterEnd: number }): void {
+  for (let index = prefixResult.prefix; index <= end.afterEnd; index += 1) {
+    if (prefixResult.hasMismatch && index === prefixResult.prefix) run.out[index] = prefixResult.mismatch;
+    else if (index < run.before.length && index <= end.beforeEnd) {
+      run.out[index] = walk(run.before[index], run.after[index], run.depth + 1, run.state);
+    } else run.out[index] = run.after[index];
+  }
+}
+
+function matchEnds(before: unknown[], after: unknown[], depth: number, state: WalkState): unknown[] {
+  const run: MatchRun = { before, after, out: new Array<unknown>(after.length), depth, state };
+  const prefixResult = matchPrefix(run);
+  const end = matchSuffix(run, prefixResult);
+  fillMiddle(run, prefixResult, end);
+  return run.out;
+}
+
 function walkArray(before: unknown[], after: unknown[], depth: number, state: WalkState): unknown[] {
   state.active.add(before);
   try {
-    let same = before.length === after.length;
+    if (state.key) {
+      const out = matchByKey(before, after, depth, state);
+      return sameArray(before, after, out) ? before : out;
+    }
+    if (before.length !== after.length) {
+      const out = matchEnds(before, after, depth, state);
+      return sameArray(before, after, out) ? before : out;
+    }
+    let same = true;
     const out = after.map((item, index) => {
       const kept = walk(before[index], item, depth + 1, state);
       if (!Object.is(kept, before[index])) same = false;
@@ -131,8 +236,7 @@ function walkObject(
     let same = keys.length === Object.keys(before).length;
     const out: Record<string, unknown> = {};
     for (const key of keys) {
-      const kept =
-        depth === 0 && state.options.atomic?.(key) ? after[key] : walk(before[key], after[key], depth + 1, state);
+      const kept = depth === 0 && state.atomic?.(key) ? after[key] : walk(before[key], after[key], depth + 1, state);
       if (!Object.is(kept, before[key]) || !(key in before)) same = false;
       out[key] = kept;
     }
@@ -295,7 +399,19 @@ function viewOf<T, U>(source: DraftReader<T>, select: (value: T) => U): DraftRea
   };
   return {
     get: () => read(source.get()),
-    subscribe: (listener) => source.subscribe((from, how) => listener(read(from), how)),
+    subscribe: (listener) => {
+      validateListener(listener);
+      let last = read(source.get());
+      let pending = false;
+      return source.subscribe((from, how) => {
+        const next = read(from);
+        const same = Object.is(next, last);
+        if (same && !(how.flushed && pending)) return;
+        last = next;
+        pending = !how.flushed;
+        listener(next, how);
+      });
+    },
     flush: () => source.flush(),
   };
 }

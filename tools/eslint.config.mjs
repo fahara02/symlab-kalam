@@ -62,7 +62,15 @@ const documentation = {
  * Layers, lowest first. A file may import only from files earlier in this list,
  * never from itself, a peer at the same level, or a file above it.
  */
-const LAYERS = [["errors"], ["contracts"], ["scheduler", "snapshot"], ["store"], ["kalam"], ["react"], ["index"]];
+const LAYERS = [
+  ["errors"],
+  ["contracts"],
+  ["scheduler", "snapshot"],
+  ["validation", "store"],
+  ["kalam"],
+  ["react"],
+  ["index"],
+];
 
 function layer(file) {
   const level = LAYERS.findIndex((group) => group.includes(file));
@@ -79,7 +87,16 @@ function layer(file) {
 
 export default tseslint.config(
   {
-    ignores: ["**/node_modules/**", "dist/**", "output/**", "harness/**", "assets/**", "test/**/*.mjs", "tools/**"],
+    ignores: [
+      "**/node_modules/**",
+      "dist/**",
+      "output/**",
+      "harness/**",
+      "assets/**",
+      "benchmarks/**",
+      "test/**/*.mjs",
+      "tools/**",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

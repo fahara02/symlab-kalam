@@ -20,14 +20,9 @@ import type {
   StoreLike,
   SubscribeOptions,
 } from "./contracts.js";
-import { failureReporter, KalamError } from "./errors.js";
-import { browserScheduler } from "./scheduler.js";
+import { KalamError } from "./errors.js";
 import { newData, view, type FailureReporter, type SnapshotData } from "./snapshot.js";
-
-// constant: the quiet gap after the paint frame (ms); longer than one frame, shorter than a brisk typist's keystroke gap
-const QUIET_MS = 50;
-// constant: the longest derived state may lag the document while typing continues (ms)
-const DEADLINE_MS = 150;
+import { resolveConfig, validateEditor, type Config } from "./validation.js";
 
 const SCHEDULED: Delivery = Object.freeze({ flushed: false });
 const FLUSHED: Delivery = Object.freeze({ flushed: true });
@@ -41,14 +36,6 @@ interface Entry<J> {
 type PaintListener = (transaction: { readonly docChanged: boolean }) => void;
 type TransactionProps = { readonly transaction: { readonly docChanged: boolean } };
 
-interface Config<J> {
-  readonly scheduler: Scheduler;
-  readonly quietMs: number;
-  readonly deadlineMs: number;
-  readonly normalize: ((raw: unknown) => J) | undefined;
-  readonly report: FailureReporter;
-}
-
 interface Runtime<J> {
   readonly editor: EditorLike;
   readonly config: Config<J>;
@@ -58,9 +45,12 @@ interface Runtime<J> {
   revision: number;
   heldDoc: object;
   held: SnapshotData<J> | undefined;
+  lastSnapshot: Snapshot<J> | undefined;
   firstPendingAt: number | undefined;
   framed: boolean;
   destroyed: boolean;
+  delivering: boolean;
+  flushRequested: boolean;
   cancelFrame: (() => void) | undefined;
   cancelTimer: (() => void) | undefined;
   transactionListener: (props: TransactionProps) => void;
@@ -74,84 +64,6 @@ function isFunction(value: unknown): boolean {
   return typeof value === "function";
 }
 
-function validateEditorState(state: unknown): asserts state is EditorLike["state"] {
-  if (!isRecord(state) || !isRecord(state.doc) || !isRecord(state.selection)) {
-    throw new KalamError("INVALID_EDITOR", "Editor state must expose doc and selection.");
-  }
-  const selection = state.selection;
-  if (!Number.isFinite(selection.from) || !Number.isFinite(selection.to)) {
-    throw new KalamError("INVALID_EDITOR", "Editor selection from and to must be finite numbers.");
-  }
-}
-
-function validateEditorMethods(value: Record<string, unknown>): void {
-  if (!isFunction(value.on) || !isFunction(value.off) || !isFunction(value.getJSON)) {
-    throw new KalamError("INVALID_EDITOR", "Editor must expose on, off and getJSON functions.");
-  }
-  if (value.isDestroyed !== undefined && typeof value.isDestroyed !== "boolean") {
-    throw new KalamError("INVALID_EDITOR", "Editor isDestroyed must be a boolean when present.");
-  }
-}
-
-function validateEditor(value: unknown): asserts value is EditorLike {
-  if (!isRecord(value)) {
-    throw new KalamError("INVALID_EDITOR", "Kalam requires an editor object with state, on, off and getJSON.");
-  }
-  validateEditorState(value.state);
-  validateEditorMethods(value);
-}
-
-function validateScheduler(value: unknown): asserts value is Scheduler {
-  if (!isRecord(value) || !isFunction(value.frame) || !isFunction(value.timeout) || !isFunction(value.now)) {
-    throw new KalamError("INVALID_OPTIONS", "Scheduler must expose frame, timeout and now.", { option: "scheduler" });
-  }
-}
-
-function readDuration(value: unknown, option: string, fallback: number, allowZero: boolean): number {
-  if (value === undefined) return fallback;
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || (!allowZero && value === 0)) {
-    throw new KalamError(
-      "INVALID_OPTIONS",
-      `${option} must be a finite ${allowZero ? "non-negative" : "positive"} number.`,
-      {
-        option,
-      },
-    );
-  }
-  return value;
-}
-
-function validateConfigScheduler(options: KalamOptions<unknown>): void {
-  if (options.scheduler !== undefined && !isRecord(options.scheduler)) {
-    throw new KalamError("INVALID_OPTIONS", "Scheduler must expose frame, timeout and now.", { option: "scheduler" });
-  }
-  if (options.scheduler !== undefined) validateScheduler(options.scheduler);
-}
-
-function validateConfigHooks(options: KalamOptions<unknown>): void {
-  if (options.normalize !== undefined && !isFunction(options.normalize)) {
-    throw new KalamError("INVALID_OPTIONS", "normalize must be a function.", { option: "normalize" });
-  }
-  if (options.onFailure !== undefined && !isFunction(options.onFailure)) {
-    throw new KalamError("INVALID_OPTIONS", "onFailure must be a function.", { option: "onFailure" });
-  }
-}
-
-function resolveConfig<J>(options: KalamOptions<J>): Config<J> {
-  if (typeof options !== "object" || options === null) {
-    throw new KalamError("INVALID_OPTIONS", "Kalam options must be an object.");
-  }
-  validateConfigScheduler(options);
-  validateConfigHooks(options);
-  return {
-    scheduler: options.scheduler ?? browserScheduler(),
-    quietMs: readDuration(options.quietMs, "quietMs", QUIET_MS, true),
-    deadlineMs: readDuration(options.deadlineMs, "deadlineMs", DEADLINE_MS, false),
-    normalize: options.normalize,
-    report: failureReporter(options.onFailure),
-  };
-}
-
 function initRuntime<J>(editor: EditorLike, config: Config<J>): Runtime<J> {
   return {
     editor,
@@ -162,9 +74,12 @@ function initRuntime<J>(editor: EditorLike, config: Config<J>): Runtime<J> {
     revision: 0,
     heldDoc: editor.state.doc,
     held: undefined,
+    lastSnapshot: undefined,
     firstPendingAt: undefined,
     framed: true,
     destroyed: false,
+    delivering: false,
+    flushRequested: false,
     cancelFrame: undefined,
     cancelTimer: undefined,
     transactionListener: () => undefined,
@@ -176,29 +91,49 @@ function invokeCancel(config: Config<unknown>, cancel: (() => void) | undefined)
   try {
     cancel();
   } catch (error) {
-    config.report({ phase: "scheduler", error });
+    config.report({ phase: "scheduler", error, option: "cancel" });
   }
+}
+
+function scheduleFrameWith(scheduler: Scheduler, run: () => void): () => void {
+  const cancel = scheduler.frame(run);
+  if (!isFunction(cancel)) throw new TypeError("Scheduler.frame must return a cancel function.");
+  return cancel;
 }
 
 function scheduleFrame<J>(runtime: Runtime<J>, run: () => void): (() => void) | undefined {
   try {
-    const cancel = runtime.config.scheduler.frame(run);
-    if (!isFunction(cancel)) throw new TypeError("Scheduler.frame must return a cancel function.");
-    return cancel;
+    return scheduleFrameWith(runtime.config.scheduler, run);
   } catch (error) {
-    runtime.config.report({ phase: "scheduler", error });
-    return undefined;
+    runtime.config.report({ phase: "scheduler", error, option: "frame" });
+    if (runtime.config.scheduler === runtime.config.fallback) return undefined;
+    try {
+      return scheduleFrameWith(runtime.config.fallback, run);
+    } catch (fallbackError) {
+      runtime.config.report({ phase: "scheduler", error: fallbackError, option: "frame" });
+      return undefined;
+    }
   }
+}
+
+function scheduleTimeoutWith(scheduler: Scheduler, run: () => void, wait: number): () => void {
+  const cancel = scheduler.timeout(run, wait);
+  if (!isFunction(cancel)) throw new TypeError("Scheduler.timeout must return a cancel function.");
+  return cancel;
 }
 
 function scheduleTimeout<J>(runtime: Runtime<J>, run: () => void, wait: number): (() => void) | undefined {
   try {
-    const cancel = runtime.config.scheduler.timeout(run, wait);
-    if (!isFunction(cancel)) throw new TypeError("Scheduler.timeout must return a cancel function.");
-    return cancel;
+    return scheduleTimeoutWith(runtime.config.scheduler, run, wait);
   } catch (error) {
-    runtime.config.report({ phase: "scheduler", error });
-    return undefined;
+    runtime.config.report({ phase: "scheduler", error, option: "timeout" });
+    if (runtime.config.scheduler === runtime.config.fallback) return undefined;
+    try {
+      return scheduleTimeoutWith(runtime.config.fallback, run, wait);
+    } catch (fallbackError) {
+      runtime.config.report({ phase: "scheduler", error: fallbackError, option: "timeout" });
+      return undefined;
+    }
   }
 }
 
@@ -210,7 +145,18 @@ function nowOf<J>(runtime: Runtime<J>): number {
     }
     return now;
   } catch (error) {
-    runtime.config.report({ phase: "scheduler", error });
+    runtime.config.report({ phase: "scheduler", error, option: "now" });
+    if (runtime.config.scheduler === runtime.config.fallback) return Date.now();
+    return nowFromFallback(runtime.config.fallback, runtime.config.report);
+  }
+}
+
+function nowFromFallback(scheduler: Scheduler, report: FailureReporter): number {
+  try {
+    const now = scheduler.now();
+    return typeof now === "number" && Number.isFinite(now) ? now : Date.now();
+  } catch (error) {
+    report({ phase: "scheduler", error, option: "now" });
     return Date.now();
   }
 }
@@ -240,7 +186,23 @@ function dataOf<J>(runtime: Runtime<J>): SnapshotData<J> {
 }
 
 function snapshotOf<J>(runtime: Runtime<J>): Snapshot<J> {
-  return view(dataOf(runtime), runtime.editor.state.selection);
+  try {
+    const snapshot = view(dataOf(runtime), runtime.editor.state.selection);
+    runtime.lastSnapshot = snapshot;
+    return snapshot;
+  } catch (error) {
+    runtime.config.report({ phase: "host", error, revision: runtime.revision, option: "snapshot" });
+    if (runtime.lastSnapshot) return runtime.lastSnapshot;
+    throw new KalamError("INVALID_EDITOR", "Unable to read the editor snapshot.", { cause: error });
+  }
+}
+
+function attemptSnapshot<J>(runtime: Runtime<J>): Snapshot<J> | undefined {
+  try {
+    return snapshotOf(runtime);
+  } catch {
+    return undefined;
+  }
 }
 
 function arm<J>(runtime: Runtime<J>): void {
@@ -260,21 +222,50 @@ function arm<J>(runtime: Runtime<J>): void {
   );
 }
 
+function deliverEntry<J>(runtime: Runtime<J>, entry: Entry<J>, current: Snapshot<J>, delivery: Delivery): Delivery {
+  entry.due = false;
+  if (runtime.destroyed || !runtime.derived.has(entry)) return delivery;
+  try {
+    entry.listener(current, delivery);
+  } catch (error) {
+    runtime.config.report({
+      phase: "derived",
+      error,
+      revision: current.revision,
+      flushed: delivery.flushed,
+    });
+  }
+  if (!runtime.flushRequested) return delivery;
+  runtime.flushRequested = false;
+  return FLUSHED;
+}
+
+function clearDue<J>(entries: readonly Entry<J>[]): void {
+  for (const entry of entries) entry.due = false;
+}
+
 function runDue<J>(runtime: Runtime<J>, delivery: Delivery = SCHEDULED): void {
+  if (runtime.delivering) {
+    if (delivery.flushed) runtime.flushRequested = true;
+    return;
+  }
   cancelTimers(runtime);
   runtime.firstPendingAt = undefined;
   if (runtime.destroyed) return;
   const due = [...runtime.derived].filter((entry) => entry.due);
   if (due.length === 0) return;
-  const current = snapshotOf(runtime);
-  for (const entry of due) {
-    entry.due = false;
-    if (!runtime.derived.has(entry)) continue;
-    try {
-      entry.listener(current, delivery);
-    } catch (error) {
-      runtime.config.report({ phase: "derived", error });
-    }
+  const current = attemptSnapshot(runtime);
+  if (!current) {
+    clearDue(due);
+    return;
+  }
+  runtime.delivering = true;
+  let currentDelivery = delivery;
+  try {
+    for (const entry of due) currentDelivery = deliverEntry(runtime, entry, current, currentDelivery);
+  } finally {
+    runtime.delivering = false;
+    runtime.flushRequested = false;
   }
 }
 
@@ -283,7 +274,7 @@ function notifyPaint<J>(runtime: Runtime<J>, transaction: { readonly docChanged:
     try {
       listener(transaction);
     } catch (error) {
-      runtime.config.report({ phase: "paint", error });
+      runtime.config.report({ phase: "paint", error, revision: runtime.revision });
     }
   }
 }
@@ -364,12 +355,15 @@ function subscribe<J>(
 }
 
 function flush<J>(runtime: Runtime<J>): Snapshot<J> {
+  const nested = runtime.delivering;
   runDue(runtime, FLUSHED);
-  for (const store of [...runtime.stores]) {
-    try {
-      store.flush();
-    } catch (error) {
-      runtime.config.report({ phase: "host", error });
+  if (!nested) {
+    for (const store of [...runtime.stores]) {
+      try {
+        store.flush();
+      } catch (error) {
+        runtime.config.report({ phase: "host", error, revision: runtime.revision, option: "store" });
+      }
     }
   }
   return snapshotOf(runtime);
@@ -397,7 +391,7 @@ function destroy<J>(runtime: Runtime<J>): void {
   try {
     runtime.editor.off("transaction", runtime.transactionListener);
   } catch (error) {
-    runtime.config.report({ phase: "host", error });
+    runtime.config.report({ phase: "host", error, option: "editor.off" });
   }
   runtime.derived.clear();
   runtime.paint.clear();
@@ -421,9 +415,24 @@ function createHandle<J>(runtime: Runtime<J>): Kalam<J> {
 export function createKalam<J = unknown>(editor: EditorLike, options: KalamOptions<J> = {}): Kalam<J> {
   validateEditor(editor);
   const config = resolveConfig(options);
-  const runtime = initRuntime(editor, config);
-  const transfer = (props: TransactionProps): void => onTransaction(runtime, props);
+  let runtime: Runtime<J>;
+  try {
+    runtime = initRuntime(editor, config);
+  } catch (error) {
+    throw new KalamError("INVALID_EDITOR", "Unable to read the editor state.", { cause: error });
+  }
+  const transfer = (props: TransactionProps): void => {
+    try {
+      onTransaction(runtime, props);
+    } catch (error) {
+      runtime.config.report({ phase: "host", error, revision: runtime.revision, option: "transaction" });
+    }
+  };
   runtime.transactionListener = transfer;
-  runtime.editor.on("transaction", transfer);
+  try {
+    runtime.editor.on("transaction", transfer);
+  } catch (error) {
+    throw new KalamError("INVALID_EDITOR", "Editor rejected Kalam's transaction listener.", { cause: error });
+  }
   return createHandle(runtime);
 }

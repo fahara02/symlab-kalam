@@ -9,6 +9,12 @@ export interface KalamFailure {
   readonly phase: KalamFailurePhase;
   /** The thrown value, unchanged. */
   readonly error: unknown;
+  /** Document revision when the failure occurred, when known. */
+  readonly revision?: number;
+  /** For derived failures: whether the delivery was a flush. */
+  readonly flushed?: boolean;
+  /** The option or argument related to the failure, when known. */
+  readonly option?: string;
 }
 
 /** Stable codes for mistakes Kalam reports directly. */
@@ -22,6 +28,8 @@ export interface KalamErrorDetails {
   readonly cause?: unknown;
 }
 
+const libraryErrors = new WeakSet<Error>();
+
 /** Wraps an optional failure hook so a throwing hook never breaks Kalam or a store. */
 export function failureReporter(
   onFailure: ((failure: KalamFailure) => void) | undefined,
@@ -29,7 +37,7 @@ export function failureReporter(
   if (!onFailure) return () => undefined;
   return (failure) => {
     try {
-      onFailure(Object.freeze({ phase: failure.phase, error: failure.error }));
+      onFailure(Object.freeze({ ...failure }));
     } catch {
       return;
     }
@@ -40,11 +48,19 @@ export function failureReporter(
 export class KalamError extends Error {
   readonly code: KalamErrorCode;
   readonly option: string | undefined;
+  override readonly cause: unknown;
 
   constructor(code: KalamErrorCode, message: string, details: KalamErrorDetails = {}) {
     super(message, details.cause === undefined ? undefined : { cause: details.cause });
     this.name = "KalamError";
     this.code = code;
     this.option = details.option;
+    this.cause = details.cause;
+    libraryErrors.add(this);
   }
+}
+
+/** Tells Kalam's own errors apart from errors thrown by callers or their editor. */
+export function isKalamError(error: unknown): error is KalamError {
+  return error instanceof Error && libraryErrors.has(error);
 }

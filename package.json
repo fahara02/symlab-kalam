@@ -3,7 +3,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "Paint-first keystrokes for ProseMirror/TipTap editors: derived work deferred, coalesced and read once",
   "repository": {
     "type": "git",
@@ -13,6 +13,19 @@
   "bugs": {
     "url": "https://github.com/fahara02/symlab-kalam/issues"
   },
+  "keywords": [
+    "prosemirror",
+    "tiptap",
+    "editor",
+    "react",
+    "scheduling",
+    "performance",
+    "typescript"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
   "type": "module",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -35,8 +48,9 @@
     "format": "prettier --config tools/prettier.config.mjs --write \"**/*.{ts,mjs,md}\"",
     "format:check": "prettier --config tools/prettier.config.mjs --check \"**/*.{ts,mjs,md}\"",
     "check:imports": "node tools/check-imports.mjs",
-    "test": "npm run build && node --test --test-isolation=none test/*.test.mjs",
-    "check": "npm run build && npm run typecheck && npm run lint && npm run check:imports && npm run format:check && node --test --test-isolation=none test/*.test.mjs",
+    "test": "npm run build && node --test --test-isolation=none \"test/*.test.mjs\" \"test/guarantees/*.test.mjs\"",
+    "check": "npm run build && npm run typecheck && npm run lint && npm run check:imports && npm run format:check && node --test --test-isolation=none \"test/*.test.mjs\" \"test/guarantees/*.test.mjs\"",
+    "bench": "npm run build && node --expose-gc benchmarks/kalam.bench.mjs",
     "prepack": "npm run build",
     "t10": "npm run build && node harness/t10.mjs"
   },

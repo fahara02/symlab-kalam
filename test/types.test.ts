@@ -10,6 +10,7 @@ import type {
   Scheduler,
   Snapshot,
 } from "../dist/index.js";
+import { isKalamError, KalamError } from "../dist/index.js";
 import { useKalamDerived, useKalamValue } from "../dist/react.js";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -21,6 +22,18 @@ export type SnapshotJsonCarriesType = Expect<Equal<Snapshot<{ title: string }>["
 export type FailurePhaseIsReported = Expect<
   Equal<KalamFailure["phase"], "paint" | "derived" | "store" | "normalize" | "scheduler" | "host">
 >;
+export type FailureHasRevision = Expect<Equal<KalamFailure["revision"], number | undefined>>;
+export type FailureHasFlushed = Expect<Equal<KalamFailure["flushed"], boolean | undefined>>;
+export type FailureHasOption = Expect<Equal<KalamFailure["option"], string | undefined>>;
+
+declare const caught: unknown;
+if (isKalamError(caught)) {
+  const code: KalamError["code"] = caught.code;
+  const cause: unknown = caught.cause;
+  void code;
+  void cause;
+}
+new KalamError("INVALID_OPTIONS", "message", { option: "quietMs", cause: caught });
 
 declare const editor: EditorLike;
 declare const kalam: Kalam<{ title: string }>;

@@ -28,32 +28,51 @@ function isPlainContainer(value: object): boolean {
   return prototype === Object.prototype || prototype === null;
 }
 
+function canFreeze(value: unknown, seen: WeakSet<object>): value is object {
+  if (typeof value !== "object" || value === null) return false;
+  if (seen.has(value) || !isPlainContainer(value)) return false;
+  return !Object.isFrozen(value);
+}
+
 /** Freezes plain objects and arrays recursively, stopping at frozen or foreign values and cycles. */
 export function freezeShared<T>(value: T, seen: WeakSet<object> = new WeakSet()): T {
-  if (typeof value !== "object" || value === null) return value;
-  if (seen.has(value) || !isPlainContainer(value) || Object.isFrozen(value)) return value;
-  seen.add(value);
-  const record = value as Record<string, unknown>;
-  for (const child of Object.values(record)) freezeShared(child, seen);
-  return Object.freeze(value);
+  if (!canFreeze(value, seen)) return value;
+  try {
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    for (const child of Object.values(record)) freezeShared(child, seen);
+    return Object.freeze(value);
+  } catch {
+    return value;
+  }
 }
 
 /** Reads one document's JSON once, containing host and normalize failures. */
-function readJson<J>(read: () => unknown, normalize: ((raw: unknown) => J) | undefined, report: FailureReporter): J {
+function readJson<J>(
+  read: () => unknown,
+  normalize: ((raw: unknown) => J) | undefined,
+  report: FailureReporter,
+  revision: number,
+): J {
   let raw: unknown;
   try {
     raw = read();
   } catch (error) {
-    report({ phase: "host", error });
+    report({ phase: "host", error, revision });
     raw = undefined;
   }
-  if (!normalize) return freezeShared(raw as J);
-  try {
-    return freezeShared(normalize(raw));
-  } catch (error) {
-    report({ phase: "normalize", error });
-    return freezeShared(raw as J);
+  let value: J;
+  if (!normalize) {
+    value = raw as J;
+  } else {
+    try {
+      value = normalize(raw);
+    } catch (error) {
+      report({ phase: "normalize", error, revision });
+      value = raw as J;
+    }
   }
+  return freezeShared(value);
 }
 
 /** Creates the internal data for one document revision. */
@@ -63,7 +82,7 @@ export function newData<J>({ doc, revision, read, normalize, report }: SnapshotR
     revision,
     doc,
     memos: new Map(),
-    json: () => (json ??= { value: readJson(read, normalize, report) }).value,
+    json: () => (json ??= { value: readJson(read, normalize, report, revision) }).value,
   };
 }
 

@@ -12,7 +12,15 @@ import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../src/", import.meta.url));
-const LAYERS = [["errors"], ["contracts"], ["scheduler", "snapshot"], ["store"], ["kalam"], ["react"], ["index"]];
+const LAYERS = [
+  ["errors"],
+  ["contracts"],
+  ["scheduler", "snapshot"],
+  ["validation", "store"],
+  ["kalam"],
+  ["react"],
+  ["index"],
+];
 const IMPORT = /(?:^(?:import|export)[^;]*?from\s*|^import\s*|\bimport\(\s*)"(\.[^"]+)"/gms;
 
 const files = typeScriptFiles(root);

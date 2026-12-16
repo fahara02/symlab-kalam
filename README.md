@@ -1,28 +1,30 @@
 <p align="center">
-  <img src="assets/logo.png" alt="Symlab Kalam" width="220" />
+  <img src="assets/logo.png" alt="Symlab Kalam" width="240" />
 </p>
 
-# Symlab Kalam
+<h1 align="center">Symlab Kalam</h1>
+
+<p align="center">
+  <strong>Paint-first keystroke scheduling for ProseMirror/TipTap editors.</strong>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam"><img src="https://img.shields.io/npm/v/@fhr-den/symlab-kalam?style=for-the-badge&color=0bb5e0" alt="npm version" /></a>
+  <img src="https://img.shields.io/badge/prosemirror%20%2F%20tiptap-3.31-0f2f56?style=for-the-badge" alt="ProseMirror / TipTap" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+</p>
 
 `@fhr-den/symlab-kalam` is a small TypeScript library for paint-first editors built on ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as document snapshots and React state updates.
 
-## Highlights
+## Quick start
 
-- **Paint first.** Derived subscribers run after the next paint, never inside the transaction's dispatch.
-- **Coalesced work.** Typing bursts collapse into one derived run with the latest snapshot.
-- **Shared snapshots.** Every subscriber reads the same immutable snapshot and lazy text index for a revision.
-- **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
-- **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
-
-## Install and build
+### 1. Install
 
 ```sh
-npm install
-npm run build
-npm test
+npm install @fhr-den/symlab-kalam
 ```
 
-## Usage
+### 2. Create Kalam for your editor
 
 ```ts
 import { createKalam } from "@fhr-den/symlab-kalam";
@@ -35,13 +37,37 @@ const stop = kalam.subscribe("derived", (snapshot) => {
 
 // Settle pending derived work before a save, blur, or navigation.
 kalam.flush();
+```
 
+### 3. Clean up when the editor unmounts
+
+```ts
 stop();
 kalam.destroy();
 ```
 
-The React entry point lives at `@fhr-den/symlab-kalam/react`.
+The React entry point lives at `@fhr-den/symlab-kalam/react`:
+
+```ts
+import { useKalam, useKalamDerived, useKalamValue, inTransition } from "@fhr-den/symlab-kalam/react";
+```
+
+## Highlights
+
+- **Paint first.** Derived subscribers run after the next paint, never inside the transaction's dispatch.
+- **Coalesced work.** Typing bursts collapse into one derived run with the latest snapshot.
+- **Shared snapshots.** Every subscriber reads the same immutable snapshot and lazy text index for a revision.
+- **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
+- **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
+
+## Development
+
+```sh
+npm install
+npm run build
+npm test
+```
 
 ## Repository
 
-Part of the [Symlab](../) collection of foundational infrastructure libraries. See [kalam_plan.md](./kalam_plan.md) for the design notes and performance goal.
+Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries. See [kalam_plan.md](./kalam_plan.md) for the design notes and performance goal.

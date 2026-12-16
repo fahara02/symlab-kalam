@@ -94,6 +94,7 @@ export default tseslint.config(
       "harness/**",
       "assets/**",
       "benchmarks/**",
+      "example/lab/**",
       "test/**/*.mjs",
       "tools/**",
     ],

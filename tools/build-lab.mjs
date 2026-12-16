@@ -1,5 +1,5 @@
 /**
- * Bundles the Kalam teaching lab into example/lab/app.js for GitHub Pages.
+ * Bundles the Kalam lab (The Late Edition) into example/lab/app.js for GitHub Pages.
  *
  *   npm run lab:build
  *
@@ -18,6 +18,7 @@ await build({
   entryPoints: [`${lab}main.ts`],
   outfile: `${lab}app.js`,
   bundle: true,
+  minify: true,
   format: "esm",
   sourcemap: true,
   target: "es2022",

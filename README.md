@@ -60,12 +60,33 @@ import { useKalam, useKalamDerived, useKalamValue, inTransition } from "@fhr-den
 - **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
 - **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
 
+## Architecture
+
+The source is divided into small layers in `src/`. Imports only go downwards:
+
+```text
+errors.ts      KalamError, KalamFailure, failureReporter
+contracts.ts   Snapshot, Delivery, Scheduler, EditorLike, KalamOptions, Kalam
+scheduler.ts   browserScheduler (frame, timeout, clock)
+snapshot.ts    lazy JSON, shared memo values, freezing plain data
+store.ts       createDraftStore, shareEqual, views and bindings
+kalam.ts       createKalam: validation, delivery scheduling, failure isolation
+react.ts       optional React entry (@fhr-den/symlab-kalam/react)
+index.ts       public API barrel
+```
+
+- **Failure containment:** `onFailure` receives failures from paint/derived/store listeners, normalize/getJSON hooks and schedulers without stopping delivery; `KalamError` reports invalid editor/options/store inputs with stable codes.
+- **Immutable shared snapshots:** snapshots, selections, plain JSON and plain memo values are frozen; one JSON read and one memo value are shared per revision.
+- **Deterministic scheduling:** `Scheduler` is injected, so tests use virtual frames/timers and clocks. `flush()` always delivers pending derived work synchronously and is idempotent.
+- **Checks:** `npm run check` runs build, typecheck, lint, import-layer check, format check and the full test suite.
+
 ## Development
 
 ```sh
 npm install
 npm run build
 npm test
+npm run check
 ```
 
 ## Repository

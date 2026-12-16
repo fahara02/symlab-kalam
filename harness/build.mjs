@@ -9,8 +9,15 @@ export const site = `${root}output/harness`;
 export async function buildHarness() {
   await mkdir(site, { recursive: true });
   await build({
-    entryPoints: [`${root}harness/main.jsx`], outfile: `${site}/main.js`, bundle: true, format: "esm",
-    jsx: "automatic", minify: true, sourcemap: false, target: "chrome120", logLevel: "warning",
+    entryPoints: [`${root}harness/main.jsx`],
+    outfile: `${site}/main.js`,
+    bundle: true,
+    format: "esm",
+    jsx: "automatic",
+    minify: true,
+    sourcemap: false,
+    target: "chrome120",
+    logLevel: "warning",
     define: { "process.env.NODE_ENV": '"production"' },
   });
   await copyFile(`${root}harness/index.html`, `${site}/index.html`);

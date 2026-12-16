@@ -12,10 +12,32 @@
   <a href="https://www.npmjs.com/package/@fhr-den/symlab-kalam"><img src="https://img.shields.io/npm/v/@fhr-den/symlab-kalam?style=for-the-badge&color=0bb5e0" alt="npm version" /></a>
   <a href="https://fahara02.github.io/symlab-kalam/"><img src="https://img.shields.io/badge/lab-live-0f2f56?style=for-the-badge&logo=githubpages&logoColor=white" alt="Live Kalam lab" /></a>
   <img src="https://img.shields.io/badge/prosemirror%20%2F%20tiptap-3.31-0f2f56?style=for-the-badge" alt="ProseMirror / TipTap" />
+  <img src="https://img.shields.io/badge/runtime%20dependencies-0-0bb5e0?style=for-the-badge" alt="Zero runtime dependencies" />
+  <img src="https://img.shields.io/badge/React-optional%20peer-0f2f56?style=for-the-badge&logo=react&logoColor=white" alt="Optional React peer" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-0f2f56?style=for-the-badge" alt="MIT license" /></a>
 </p>
 
-`@fhr-den/symlab-kalam` is a small TypeScript library for paint-first editors built on ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as document snapshots and React state updates.
+> **Type. Paint. Then think.** `@fhr-den/symlab-kalam` is a small TypeScript library for paint-first editors built on
+> ProseMirror/TipTap. It keeps keystrokes on the paint path and defers, coalesces, and shares derived work such as
+> document snapshots and React state updates.
+
+## 🎨 See it live
+
+<a href="https://fahara02.github.io/symlab-kalam/">
+  <img src="assets/lab-preview.jpg" alt="Kalam Lab — live editor scheduling with paint and derived lanes" width="100%" />
+</a>
+
+<p align="center"><sub><strong><a href="https://fahara02.github.io/symlab-kalam/">Open the Kalam Lab ↗</a></strong> — type in a live prescription note and watch the paint lane react instantly while derived work collapses into fewer runs.</sub></p>
+
+### At a glance
+
+- ⚡ **Paint first.** Paint subscribers run synchronously inside the transaction; keep them tiny and never walk the document there.
+- 🧩 **Derived work coalesces.** Typing bursts collapse into one derived run after paint, bounded by `quietMs` and `deadlineMs`.
+- ❄️ **One frozen snapshot.** Every due subscriber reads the same immutable snapshot, plain JSON and memo map for a revision.
+- ⚛️ **React without keystroke renders.** The optional `/react` entry updates derived state under transitions.
+- 🗂️ **Draft store outside React.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
+- 💾 **Save the last keystroke.** `flush()` settles pending derived work and bound stores synchronously before a save.
 
 ## Quick start
 
@@ -47,21 +69,25 @@ stop();
 kalam.destroy();
 ```
 
+> [!TIP]
+> **Saving, signing, picking or navigating?** Call `kalam.flush()` first. It delivers pending derived work and bound
+> stores synchronously, so the save always carries the last keystroke.
+
 The React entry point lives at `@fhr-den/symlab-kalam/react`:
 
 ```ts
 import { useKalam, useKalamDerived, useKalamValue, inTransition } from "@fhr-den/symlab-kalam/react";
 ```
 
-## Highlights
+## ✨ Highlights
 
-- **Paint first.** Derived subscribers run after the next paint, never inside the transaction's dispatch.
-- **Coalesced work.** Typing bursts collapse into one derived run with the latest snapshot.
-- **Shared snapshots.** Every subscriber reads the same immutable snapshot and lazy text index for a revision.
-- **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
-- **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
+- 🎨 **Paint first.** Derived subscribers run after the next paint, never inside the transaction's dispatch.
+- 🧩 **Coalesced work.** Typing bursts collapse into one derived run with the latest snapshot.
+- ❄️ **Shared snapshots.** Every subscriber reads the same immutable snapshot and lazy text index for a revision.
+- ⚛️ **React binding.** `useKalam`, `useKalamDerived`, `useKalamValue`, and `inTransition` keep derived renders out of the keystroke path.
+- 🗂️ **Draft store.** `createDraftStore` and `shareEqual` keep untouched slices and redraw only changed ones.
 
-## Options
+## ⚙️ Options
 
 ```ts
 const kalam = createKalam(editor, {
@@ -76,7 +102,7 @@ const kalam = createKalam(editor, {
 Options are read once when Kalam attaches. In the React binding, `useKalam(editor, options)` attaches when `editor`
 changes; changing `options` does not re-attach an already attached editor.
 
-## Errors and guarantees
+## 🛡️ Errors and guarantees
 
 Kalam follows the Symlab two-tier error model:
 
@@ -113,7 +139,7 @@ Kalam 1.0 guarantees:
 6. **Typed boundary errors:** invalid inputs fail early with `KalamError` and `isKalamError`, distinguishable from
    contained runtime failures.
 
-## The six guarantees
+## 🤝 The six guarantees
 
 Every Symlab library keeps the same six guarantees. Each guarantee has its own attack-test file in
 [test/guarantees/](test/guarantees).
@@ -127,7 +153,17 @@ Every Symlab library keeps the same six guarantees. Each guarantee has its own a
 | **Idempotent**               | Repeating a request, flush, stop or cleanup has the same effect as doing it once; safe-to-repeat work runs once.                | `flush()`, `destroy()`, unsubscribe, unbind and store flush are safe to repeat; reentrant `flush()` cannot double-deliver                                              | `idempotent.test.mjs`              |
 | **One step at a time**       | Operations run in order and complete before the next starts; snapshots never show half a step.                                  | derived delivery is single-flight; a transaction dispatched during delivery waits for its own paint frame                                                              | `one-step-at-a-time.test.mjs`      |
 
-## Architecture
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  K["Keystroke transaction"] --> P["Paint lane<br/>synchronous & tiny"]
+  P --> B["Browser paints frame"]
+  B --> Q["Quiet gap / deadline"]
+  Q --> D["Derived lane<br/>one frozen snapshot"]
+  D --> S["Subscribers & stores"]
+  F["flush()<br/>save · sign · navigate"] --> D
+```
 
 The source is divided into small layers in `src/`. Imports only go downwards:
 
@@ -148,7 +184,7 @@ index.ts       public API barrel
 - **Deterministic scheduling:** `Scheduler` is injected, so tests use virtual frames/timers and clocks. If an injected scheduler fails, the browser scheduler is used as a fallback. `flush()` always delivers pending derived work synchronously and is idempotent.
 - **Checks:** `npm run check` runs build, typecheck, lint, import-layer check, format check and the full test suite.
 
-## Versioning and support
+## 📦 Versioning and support
 
 **Version 1.0.0 freezes the public API** exported from the package root and the optional `/react` entry. Deep imports into
 `dist/` are internal.
@@ -164,7 +200,7 @@ index.ts       public API barrel
   runtime and TypeScript consumers in a clean project.
 - **Security:** report vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
 
-## Development
+## 🛠️ Development
 
 ```sh
 npm install
@@ -176,7 +212,7 @@ npm run bench
 
 `npm run bench` runs the portable micro-benchmarks in `benchmarks/` for draft updates, structural sharing, derived delivery and memoized reads.
 
-## Benchmarks
+## ⚡ Benchmarks
 
 Measured on Node `v24.14.0` (`win32 x64`) with `npm run bench`:
 
@@ -191,10 +227,10 @@ Measured on Node `v24.14.0` (`win32 x64`) with `npm run bench`:
 
 The derivation benchmark uses the injected virtual scheduler and measures scheduling/delivery overhead, not browser paint timing. Single-run numbers vary with host load.
 
-## Repository
+## 🧭 Repository
 
 Part of the [Symlab](https://github.com/fahara02/Symlab) collection of foundational infrastructure libraries.
 
-## License
+## 📄 License
 
 MIT © fahara02. See [LICENSE](./LICENSE).

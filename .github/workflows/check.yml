@@ -11,13 +11,119 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - run: npm run check
-      - run: npm pack --dry-run
+      - name: Pack and smoke-test published artifact
+        shell: bash
+        run: |
+          TARBALL=$(npm pack --pack-destination /tmp | tail -n 1)
+          echo "Packed $TARBALL"
+          SMOKE=$(mktemp -d)
+          cd "$SMOKE"
+          npm init -y >/dev/null
+          npm install "/tmp/$TARBALL" react@19 @types/react@19 --no-audit --no-fund
+          cat > smoke.mjs <<'EOF'
+          import {
+            browserScheduler,
+            createDraftStore,
+            createKalam,
+            isKalamError,
+            KalamError,
+            shareEqual,
+          } from "@fhr-den/symlab-kalam";
+          import {
+            inTransition,
+            liftInto,
+            useDraftStore,
+            useKalam,
+            useKalamDerived,
+            useKalamValue,
+          } from "@fhr-den/symlab-kalam/react";
+
+          for (const value of [
+            browserScheduler,
+            createDraftStore,
+            createKalam,
+            isKalamError,
+            shareEqual,
+            inTransition,
+            liftInto,
+            useDraftStore,
+            useKalam,
+            useKalamDerived,
+            useKalamValue,
+          ]) {
+            if (typeof value !== "function") throw new Error("missing runtime export");
+          }
+          const error = new KalamError("INVALID_OPTIONS", "bad option", { option: "quietMs" });
+          if (!isKalamError(error)) throw new Error("KalamError is not branded");
+          const store = createDraftStore({ initial: 1 });
+          store.set((current) => current + 1);
+          if (store.get() !== 2) throw new Error("draft store failed");
+          const shared = shareEqual({ a: 1, b: 2 }, { a: 1, b: 3 });
+          if (shared.a !== 1 || shared.b !== 3) throw new Error("shareEqual failed");
+          const listeners = new Set();
+          const doc = {};
+          const editor = {
+            state: { doc, selection: { from: 0, to: 0 } },
+            on: (_event, listener) => listeners.add(listener),
+            off: (_event, listener) => listeners.delete(listener),
+            getJSON: () => ({ content: [] }),
+          };
+          const kalam = createKalam(editor);
+          let seen = 0;
+          kalam.subscribe("derived", () => {
+            seen += 1;
+          });
+          for (const listener of listeners) listener({ transaction: { docChanged: true } });
+          kalam.flush();
+          if (seen !== 1) throw new Error("derived delivery failed");
+          kalam.destroy();
+          console.log("packed artifact runtime smoke test passed");
+          EOF
+          node smoke.mjs
+          cat > smoke.mts <<'EOF'
+          import {
+            createDraftStore,
+            createKalam,
+            isKalamError,
+            KalamError,
+            shareEqual,
+            type EditorLike,
+            type KalamOptions,
+            type Snapshot,
+          } from "@fhr-den/symlab-kalam";
+          import { useKalam, useKalamValue, useDraftStore } from "@fhr-den/symlab-kalam/react";
+
+          declare const editor: EditorLike;
+          const options: KalamOptions<{ title: string }> = {
+            quietMs: 10,
+            normalize: (raw) => ({ title: String(raw) }),
+          };
+          const kalam = createKalam(editor, options);
+          const snapshot: Snapshot<{ title: string }> = kalam.flush();
+          const title: string = snapshot.json.title;
+          const store = createDraftStore({ initial: "a" });
+          store.set((current) => `${current}b`);
+          const equal = shareEqual({ a: 1 }, { a: 1 });
+          const error: KalamError = new KalamError("INVALID_OPTIONS", "message", { option: "quietMs" });
+          if (isKalamError(error)) void error.code;
+          void title;
+          void equal;
+          void useKalam;
+          void useKalamValue;
+          void useDraftStore;
+          EOF
+          "$GITHUB_WORKSPACE/node_modules/.bin/tsc" --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --skipLibCheck smoke.mts
+          echo "packed artifact type smoke test passed"

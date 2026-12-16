@@ -11,7 +11,10 @@ import type { Delivery, EditorLike, Kalam, KalamOptions, Snapshot } from "./cont
 import { createKalam } from "./kalam.js";
 import type { DraftReader, DraftStore } from "./store.js";
 
-/** Attaches Kalam to an editor for the component's lifetime. Answers null until attached or when there is no editor. */
+/**
+ * Attaches Kalam to an editor for the component's lifetime. Answers null until attached or when there is no editor.
+ * Options are read when attachment happens; changing options later does not re-attach an already attached editor.
+ */
 export function useKalam<J = unknown>(
   editor: EditorLike | null | undefined,
   options?: KalamOptions<J>,

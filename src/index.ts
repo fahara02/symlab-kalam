@@ -11,6 +11,7 @@
  */
 
 export {
+  isKalamError,
   KalamError,
   type KalamErrorCode,
   type KalamErrorDetails,

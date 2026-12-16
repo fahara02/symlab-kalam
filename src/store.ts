@@ -195,7 +195,7 @@ function notify<T, J>(state: StoreState<T, J>, how: Delivery): void {
     try {
       listener(state.value, how);
     } catch (error) {
-      state.report({ phase: "store", error });
+      state.report({ phase: "store", error, option: "listener" });
     }
   }
 }

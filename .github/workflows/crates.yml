@@ -1,0 +1,46 @@
+name: Crates
+
+# Publishes the Rust crates of a tag crates-v<version> to crates.io, in dependency order. A
+# crate whose version is already there is skipped, so a release that stopped can run again.
+# Needs the repository secret CARGO_REGISTRY_TOKEN.
+on:
+  push:
+    tags: ["crates-v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CRATES: kalam-core kalam-ffi
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy
+      - name: The system libraries a microphone crate links
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libasound2-dev pkg-config
+      - name: Lint and test
+        run: |
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --release --locked
+      - name: The tag is the workspace version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          [ "crates-v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, workspace $version" >&2; exit 1; }
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          for crate in $CRATES; do
+            version=$(cargo metadata --no-deps --format-version 1 | jq -r --arg c "$crate" '.packages[] | select(.name == $c) | .version')
+            status=$(curl -s -o /dev/null -w '%{http_code}' -A "symlab-release" "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$status" = 200 ]; then echo "$crate $version is published"; continue; fi
+            cargo publish -p "$crate" --locked
+            sleep 30
+          done

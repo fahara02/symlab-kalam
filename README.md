@@ -70,11 +70,11 @@ kalam.destroy();
 
 The scheduler is also a Rust core, for editors outside the browser:
 
-| Package | What it is |
-| --- | --- |
+| Package                           | What it is                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`kalam-core`](crates/kalam-core) | When derived work runs: after the paint, once per burst, by priority, in slices, with timings per listener. A pure state machine, no dependencies. |
-| [`kalam-ffi`](crates/kalam-ffi) | Its C ABI, also exported from WebAssembly. |
-| [`symlab_kalam`](dart) | The Dart package over it: Flutter on every platform, web included. Listeners stay Dart. |
+| [`kalam-ffi`](crates/kalam-ffi)   | Its C ABI, also exported from WebAssembly.                                                                                                         |
+| [`symlab_kalam`](dart)            | The Dart package over it: Flutter on every platform, web included. Listeners stay Dart.                                                            |
 
 ## What happens to a keystroke
 

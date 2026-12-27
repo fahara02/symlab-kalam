@@ -24,7 +24,22 @@ const _releases = 'https://github.com/fahara02/symlab-kalam/releases/download/ka
 
 /// The SHA-256 of each release file of this version.
 const _sha256 = <String, String>{
-  // Filled from the release's files when this version is published.
+  // From the release kalam-ffi-v2.0.0 (its SHA256SUMS). macOS and iOS-device files follow.
+  'aarch64-apple-ios-sim-libkalam_ffi.dylib':
+      'd4c360909cda16b5616b8c8f9d5efc99d65de23927c0a3b245d4023448b043e8',
+  'aarch64-linux-android-libkalam_ffi.so': 'beeafac7e11f27491153a5e161d1686b35729e8675331896b622c1ebb8c320b9',
+  'aarch64-pc-windows-msvc-kalam_ffi.dll': '03b29078a65b5e16343d62928cb59e61995859642fed0b244584c97ff0f82d22',
+  'aarch64-unknown-linux-gnu-libkalam_ffi.so':
+      '835a2afdecefed8df383c867367063192155b18c34e0409577b5b9991d0d3e56',
+  'armv7-linux-androideabi-libkalam_ffi.so':
+      '99fbc303f7a9f53ec3c1e033c0b03977dcfc8d8647f699310ef259c980aedc5d',
+  'i686-linux-android-libkalam_ffi.so': '6aba86f6872846a918eea6e484063125ce57e9a7873ca53ff5dd130e896b32af',
+  'wasm32-unknown-unknown-kalam_ffi.wasm': '6811fe11cc1cc0a1796f36b002a19adc44fe546d633306af2e8d58225adab8fd',
+  'x86_64-apple-ios-libkalam_ffi.dylib': 'e5eb19651afc29042f5fef510a65c7f2ebf9cff5f90b7392f9a0cf0d51308f45',
+  'x86_64-linux-android-libkalam_ffi.so': '38bfe1862ee6c1cf05418b70cf48295e199c6823f0c9b1c2ed66fd800f675b7c',
+  'x86_64-pc-windows-msvc-kalam_ffi.dll': '821a2de17d59b2279b470d6a6db5d95af11dd8190eca09ae64f532baf1ebe791',
+  'x86_64-unknown-linux-gnu-libkalam_ffi.so':
+      '992e6c46450ab4ab4d5deca141930cae48875acf1e7af340dab023e5b2df3d06',
 };
 
 void main(List<String> args) async {

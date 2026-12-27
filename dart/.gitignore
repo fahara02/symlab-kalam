@@ -6,3 +6,4 @@ build/
 *.dll
 *.dylib
 pubspec.lock
+test/*.wasm

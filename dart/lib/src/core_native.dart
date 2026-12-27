@@ -3,6 +3,7 @@
 library;
 
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'core.dart';
 
@@ -78,7 +79,7 @@ external Pointer<Uint8> _kalamAlloc(int length);
 external void _kalamDealloc(Pointer<Uint8> pointer, int length);
 
 /// Nothing to load natively: the library is bundled by the build hook.
-Future<void> loadCore({Uri? wasm}) async {}
+Future<void> loadCore({Uri? wasm, Uint8List? bytes}) async {}
 
 /// A core through `dart:ffi`.
 KalamCore openCore(int quiet, int deadline, int grace, int slice, int attempts) {

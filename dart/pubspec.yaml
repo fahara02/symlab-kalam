@@ -16,4 +16,5 @@ dev_dependencies:
   lints: ^5.0.0
 dependencies:
   code_assets: ^2.2.0
+  crypto: ^3.0.8
   hooks: ^2.2.0

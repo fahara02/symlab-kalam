@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'core.dart';
 import 'open_core.dart';
@@ -33,7 +34,10 @@ final class MemoKey<T> {
 /// What one piece of derived work sees: one read of the document, shared by every listener
 /// of the run.
 final class KalamRun<D> {
-  KalamRun._(this.document, this.revision, this.dirty, this.flushed, this._kalam);
+  KalamRun._(this.document, this.revision, this.dirty, this.flushed, this._kalam, this._key, this._priority);
+
+  final String _key;
+  final KalamPriority _priority;
 
   /// The document, read once for the whole run.
   final D document;
@@ -53,6 +57,16 @@ final class KalamRun<D> {
   /// Whether the document changed since this run read it: a result computed from it is
   /// stale and should not be applied.
   bool get isStale => _kalam.revision != revision;
+
+  /// Whether this run has used its slice: a long listener should stop here and hand the rest
+  /// to [continueLater]. Always false in a flush, which never yields.
+  bool get shouldYield => !flushed && _kalam._sliceUsed();
+
+  /// Runs [rest] in a later run (after the next painted frame), at this listener's priority:
+  /// how a listener longer than a slice splits itself, since Kalam yields only between
+  /// listeners. Check [isStale] in [rest] if the document may have changed meanwhile.
+  void continueLater(void Function(KalamRun<D> run) rest) =>
+      _kalam.schedule('$_key\u0000more', rest, priority: _priority);
 
   /// A value derived from this revision of the document, computed once whoever asks.
   T memo<T>(MemoKey<T> key, T Function(D document) derive) =>
@@ -133,9 +147,10 @@ final class KalamListener {
 }
 
 final class _Work<D> {
-  _Work(this.key, this.work);
+  _Work(this.key, this.work, this.priority);
 
   final String key;
+  final KalamPriority priority;
   final void Function(KalamRun<D> run) work;
   bool async = false;
 }
@@ -150,6 +165,11 @@ final class _Work<D> {
 /// listeners, takes them by priority, and yields to input once it has used its slice; a change
 /// during the pause leaves the rest due for the next run. [flush] runs everything due at once,
 /// before a save or a close.
+///
+/// A listener that throws is reported to [onFailure] with its key; the run goes on with the next
+/// listener in the same slice, and the thrower's time still counts. Kalam yields only between
+/// listeners: one listener longer than a slice blocks for its whole length unless it splits
+/// itself with [KalamRun.shouldYield] and [KalamRun.continueLater].
 ///
 /// On the web, `await Kalam.load()` once first.
 class Kalam<D> {
@@ -166,11 +186,12 @@ class Kalam<D> {
     this.onFailure,
   })  : _read = read,
         _scheduler = scheduler ?? TimerScheduler(),
+        _sliceMs = sliceMs,
         _core = openCore(quietMs, deadlineMs, frameGraceMs, sliceMs, readAttempts);
 
-  /// Loads the core where it must be fetched (the web: [wasm], by default the package asset);
-  /// does nothing elsewhere.
-  static Future<void> load({Uri? wasm}) => loadCore(wasm: wasm);
+  /// Loads the core on the web, from [bytes] you hold or from [wasm] (your own URL; by default the
+  /// package's asset); nothing is fetched from anywhere else. Does nothing elsewhere.
+  static Future<void> load({Uri? wasm, Uint8List? bytes}) => loadCore(wasm: wasm, bytes: bytes);
 
   /// Called after every listener with how long it took.
   final void Function(KalamTiming timing)? onTiming;
@@ -178,6 +199,8 @@ class Kalam<D> {
   /// Called with every failure Kalam contained.
   final void Function(KalamFailure failure)? onFailure;
 
+  final int _sliceMs;
+  Duration _sliceStart = Duration.zero;
   final D Function() _read;
   final KalamScheduler _scheduler;
   final KalamCore _core;
@@ -213,7 +236,7 @@ class Kalam<D> {
     final result = _core.listen(id, priority.index);
     if (result != 0) throw StateError('the core refused listener $key ($result)');
     _ids[key] = id;
-    _work[id] = _Work(key, work);
+    _work[id] = _Work(key, work, priority);
     return KalamListener._(() {
       if (_ids[key] != id || _disposed) return;
       _ids.remove(key);
@@ -228,7 +251,7 @@ class Kalam<D> {
       {KalamPriority priority = KalamPriority.normal}) {
     if (_disposed) return;
     final id = _ids.putIfAbsent('\u0000once:$key', () => _nextId++);
-    _work[id] = _Work(key, work);
+    _work[id] = _Work(key, work, priority);
     _core.schedule(id, priority.index, _now());
     _pump();
   }
@@ -268,7 +291,9 @@ class Kalam<D> {
     }
   }
 
-  /// Stops: nothing runs after this, and results still on the way are dropped.
+  /// Stops: work still due is dropped without running, asynchronous results still on the way
+  /// are dropped when they arrive, and every call after this does nothing. Call [settle] first
+  /// to finish what is due.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -279,6 +304,8 @@ class Kalam<D> {
   }
 
   double _now() => _scheduler.now().inMicroseconds / 1000.0;
+
+  bool _sliceUsed() => (_scheduler.now() - _sliceStart).inMicroseconds >= _sliceMs * 1000;
 
   int _intern(String name) {
     final known = _dirtyIds[name];
@@ -332,6 +359,7 @@ class Kalam<D> {
   }
 
   void _readDocument() {
+    _sliceStart = _scheduler.now();
     try {
       _document = _read();
       _core.readOk(_now());
@@ -354,7 +382,8 @@ class Kalam<D> {
             .dirty(action.dirtyLength)
             .where((id) => id < _dirtyNames.length)
             .map((id) => _dirtyNames[id]));
-    final run = KalamRun<D>._(_document, action.revision, names, action.flushed, this);
+    final run =
+        KalamRun<D>._(_document, action.revision, names, action.flushed, this, work.key, work.priority);
     try {
       work.work(run);
     } catch (error, stack) {
@@ -362,7 +391,8 @@ class Kalam<D> {
     }
     final took = _scheduler.now() - started;
     _core.done(action.listener, _now(), took.inMicroseconds.toDouble());
-    if (work.key.isNotEmpty && _ids['\u0000once:${work.key}'] == action.listener) {
+    // Done once-work is forgotten, unless it was scheduled again while it ran (a replacement).
+    if (_ids['\u0000once:${work.key}'] == action.listener && identical(_work[action.listener], work)) {
       _ids.remove('\u0000once:${work.key}');
       _work.remove(action.listener);
     }
@@ -390,6 +420,7 @@ class Kalam<D> {
     if (action.yieldNow) {
       _yield = _scheduler.yieldTask(() {
         _yield = null;
+        _sliceStart = _scheduler.now();
         _pump();
       });
     }

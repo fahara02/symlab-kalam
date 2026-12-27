@@ -1,3 +1,6 @@
+@TestOn('vm')
+library;
+
 import 'package:symlab_kalam/symlab_kalam.dart';
 import 'package:test/test.dart';
 
@@ -144,5 +147,28 @@ void main() {
     kalam.changed();
     kalam.flush();
     expect(counted, 1);
+  });
+
+  test('a long listener splits itself across frames with shouldYield and continueLater', () {
+    var done = 0;
+    void work(KalamRun<String> run) {
+      while (done < 20) {
+        done++;
+        clock.spend(ms * 2);
+        if (run.shouldYield) {
+          calls.add('paused at $done');
+          run.continueLater(work);
+          return;
+        }
+      }
+      calls.add('finished');
+    }
+
+    kalam.listen('layout', work);
+    kalam.changed();
+    clock.advance(ms * 1000);
+    expect(done, 20);
+    expect(calls.last, 'finished');
+    expect(calls.where((c) => c.startsWith('paused')).length, greaterThanOrEqualTo(3));
   });
 }

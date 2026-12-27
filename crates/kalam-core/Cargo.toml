@@ -1,0 +1,15 @@
+[package]
+name = "kalam-core"
+description = "When an editor's derived work runs: after the paint, once per burst of typing, by priority, in slices, with per-listener timings. A pure state machine with no dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true

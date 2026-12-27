@@ -17,6 +17,23 @@
 
 use kalam_core::{Action, Dirty, Kalam, KalamError, ListenerId, Priority, Settings};
 
+/// A time from the host (milliseconds, or microseconds for a duration) as a whole number:
+/// negative and NaN give 0. Times cross the ABI as `double` so a WebAssembly host passes plain
+/// numbers; they are exact up to 2^53.
+#[allow(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped first"
+)]
+fn ms(value: f64) -> u64 {
+    if value.is_nan() || value <= 0.0 {
+        0
+    } else {
+        value.min(9_007_199_254_740_992.0) as u64
+    }
+}
+
 /// What [`kalam_poll`] says to do.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -83,17 +100,17 @@ fn handle<'a>(pointer: *mut KalamHandle) -> Option<&'a mut KalamHandle> {
 /// A new scheduler; null when the settings are invalid. Free it with [`kalam_free`].
 #[unsafe(no_mangle)]
 pub extern "C" fn kalam_new(
-    quiet_ms: u64,
-    deadline_ms: u64,
-    frame_grace_ms: u64,
-    slice_ms: u64,
+    quiet_ms: u32,
+    deadline_ms: u32,
+    frame_grace_ms: u32,
+    slice_ms: u32,
     read_attempts: u32,
 ) -> *mut KalamHandle {
     let settings = Settings {
-        quiet_ms,
-        deadline_ms,
-        frame_grace_ms,
-        slice_ms,
+        quiet_ms: u64::from(quiet_ms),
+        deadline_ms: u64::from(deadline_ms),
+        frame_grace_ms: u64::from(frame_grace_ms),
+        slice_ms: u64::from(slice_ms),
         read_attempts,
         ..Settings::default()
     };
@@ -132,12 +149,12 @@ pub extern "C" fn kalam_schedule(
     pointer: *mut KalamHandle,
     id: u32,
     priority: u32,
-    now: u64,
+    now: f64,
 ) -> i32 {
     handle(pointer).map_or(-1, |h| {
         code(
             h.kalam
-                .schedule(ListenerId(id), Priority::from_number(priority), now),
+                .schedule(ListenerId(id), Priority::from_number(priority), ms(now)),
         )
     })
 }
@@ -152,7 +169,7 @@ pub extern "C" fn kalam_remove(pointer: *mut KalamHandle, id: u32) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kalam_changed(
     pointer: *mut KalamHandle,
-    now: u64,
+    now: f64,
     dirty: *const u32,
     len: usize,
 ) {
@@ -163,56 +180,56 @@ pub unsafe extern "C" fn kalam_changed(
         // SAFETY: the host passes `len` readable u32 values.
         unsafe { std::slice::from_raw_parts(dirty, len) }
     };
-    h.kalam.changed(now, ids);
+    h.kalam.changed(ms(now), ids);
 }
 
 /// A frame was painted.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_painted(pointer: *mut KalamHandle, now: u64) {
+pub extern "C" fn kalam_painted(pointer: *mut KalamHandle, now: f64) {
     if let Some(h) = handle(pointer) {
-        h.kalam.painted(now);
+        h.kalam.painted(ms(now));
     }
 }
 
 /// Runs everything due now, without yielding.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_flush(pointer: *mut KalamHandle, now: u64) {
+pub extern "C" fn kalam_flush(pointer: *mut KalamHandle, now: f64) {
     if let Some(h) = handle(pointer) {
-        h.kalam.flush(now);
+        h.kalam.flush(ms(now));
     }
 }
 
 /// The document was read.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_read_ok(pointer: *mut KalamHandle, now: u64) {
+pub extern "C" fn kalam_read_ok(pointer: *mut KalamHandle, now: f64) {
     if let Some(h) = handle(pointer) {
-        h.kalam.read_ok(now);
+        h.kalam.read_ok(ms(now));
     }
 }
 
 /// Reading the document failed.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_read_failed(pointer: *mut KalamHandle, now: u64) {
+pub extern "C" fn kalam_read_failed(pointer: *mut KalamHandle, now: f64) {
     if let Some(h) = handle(pointer) {
-        h.kalam.read_failed(now);
+        h.kalam.read_failed(ms(now));
     }
 }
 
 /// A listener finished, taking `took_us` microseconds.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_done(pointer: *mut KalamHandle, id: u32, now: u64, took_us: u64) {
+pub extern "C" fn kalam_done(pointer: *mut KalamHandle, id: u32, now: f64, took_us: f64) {
     if let Some(h) = handle(pointer) {
-        h.kalam.done(ListenerId(id), now, took_us);
+        h.kalam.done(ListenerId(id), ms(now), ms(took_us));
     }
 }
 
 /// What to do next, written to `out`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn kalam_poll(pointer: *mut KalamHandle, now: u64, out: *mut KalamAction) {
+pub unsafe extern "C" fn kalam_poll(pointer: *mut KalamHandle, now: f64, out: *mut KalamAction) {
     let (Some(h), false) = (handle(pointer), out.is_null()) else {
         return;
     };
-    let polled = h.kalam.poll(now);
+    let polled = h.kalam.poll(ms(now));
     let action = to_c(h, polled);
     // SAFETY: `out` is a writable KalamAction.
     unsafe { out.write(action) };
@@ -294,8 +311,13 @@ pub unsafe extern "C" fn kalam_timing(
 
 /// Document changes counted so far.
 #[unsafe(no_mangle)]
-pub extern "C" fn kalam_revision(pointer: *mut KalamHandle) -> u64 {
-    handle(pointer).map_or(0, |h| h.kalam.revision())
+#[allow(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    reason = "exact below 2^53"
+)]
+pub extern "C" fn kalam_revision(pointer: *mut KalamHandle) -> f64 {
+    handle(pointer).map_or(0.0, |h| h.kalam.revision() as f64)
 }
 
 /// 1 when some work is due.
@@ -328,19 +350,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_struct_layouts_are_the_ones_the_dart_and_web_bindings_read() {
+        use std::mem::{offset_of, size_of};
+        assert_eq!(size_of::<KalamAction>(), 48);
+        let offsets = [
+            offset_of!(KalamAction, listener),
+            offset_of!(KalamAction, revision),
+            offset_of!(KalamAction, flushed),
+            offset_of!(KalamAction, frame),
+            offset_of!(KalamAction, yield_now),
+            offset_of!(KalamAction, has_at),
+            offset_of!(KalamAction, at_ms),
+            offset_of!(KalamAction, dirty_all),
+            offset_of!(KalamAction, dirty_len),
+        ];
+        assert_eq!(offsets, [4, 8, 16, 20, 24, 28, 32, 40, 44]);
+        assert_eq!(size_of::<KalamTiming>(), 40);
+    }
+
+    #[test]
     fn the_c_functions_drive_a_run() {
         let h = kalam_new(50, 150, 50, 8, 5);
         assert!(!h.is_null());
         assert_eq!(kalam_listen(h, 1, 0), 0);
         assert_eq!(kalam_listen(h, 1, 0), 1);
         let ids = [4_u32, 2];
-        unsafe { kalam_changed(h, 0, ids.as_ptr(), ids.len()) };
-        kalam_painted(h, 16);
+        unsafe { kalam_changed(h, 0.0, ids.as_ptr(), ids.len()) };
+        kalam_painted(h, 16.0);
         let mut action = KalamAction::default();
-        unsafe { kalam_poll(h, 66, &mut action) };
+        unsafe { kalam_poll(h, 66.0, &mut action) };
         assert_eq!((action.kind, action.revision), (1, 1));
-        kalam_read_ok(h, 66);
-        unsafe { kalam_poll(h, 66, &mut action) };
+        kalam_read_ok(h, 66.0);
+        unsafe { kalam_poll(h, 66.0, &mut action) };
         assert_eq!((action.kind, action.listener, action.dirty_len), (2, 1, 2));
         let mut dirty = [0_u32; 4];
         assert_eq!(
@@ -348,7 +389,7 @@ mod tests {
             2
         );
         assert_eq!(&dirty[..2], &[2, 4]);
-        kalam_done(h, 1, 70, 1_500);
+        kalam_done(h, 1, 70.0, 1_500.0);
         let mut timing = KalamTiming::default();
         assert_eq!(unsafe { kalam_timing(h, 1, &mut timing) }, 0);
         assert_eq!(timing.last_us, 1_500);

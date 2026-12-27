@@ -1,0 +1,19 @@
+name: symlab_kalam
+description: >-
+  Runs the derived work of an editor (layout, inspector, findings, autosave) just after the
+  paint, once per burst of typing, by priority and within a frame budget, with timing per
+  listener. Pure Dart: Flutter on every platform, web included.
+version: 2.0.0
+homepage: https://github.com/fahara02/symlab-kalam
+repository: https://github.com/fahara02/symlab-kalam/tree/main/dart
+topics: [editor, scheduler, performance, flutter]
+
+environment:
+  sdk: ^3.5.0
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^5.0.0
+dependencies:
+  code_assets: ^2.2.0
+  hooks: ^2.2.0

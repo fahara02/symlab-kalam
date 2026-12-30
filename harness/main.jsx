@@ -1,10 +1,10 @@
-// Kalam T10 harness page. One real TipTap editor holding a orderForm-size document on a fit-zoomed A4 sheet, with
-// Host's keystroke-to-second-frame measure, under simulated main-thread load. The URL chooses the arm:
-//   arm=baseline  Host's wiring today: getJSON + normalize, a React state lift, a whole-document text index and the
-//                 Studio selector walk, all synchronous in the transaction (onUpdate / useEditorState).
+// Kalam T10 harness page. One real TipTap editor holding an order-form-size document on a fit-zoomed A4 sheet, with
+// a host editor's keystroke-to-second-frame measure, under simulated main-thread load. The URL chooses the arm:
+//   arm=baseline  A host editor's usual wiring: getJSON + normalize, a React state lift, a whole-document text index and
+//                 the panel selector walk, all synchronous in the transaction (onUpdate / useEditorState).
 //   arm=kalam     The same derived work, registered as Kalam derived subscribers (useKalam / useKalamValue).
 //   arm=bare      No derived work at all: ProseMirror, the zoomed paper and a workspace that never re-renders (a diagnostic).
-// Other parameters: fit=zoom|transform (default zoom, as Host's paper: CSS `zoom`), load=0 (no simulated load),
+// Other parameters: fit=zoom|transform (default zoom, as a host's paper: CSS `zoom`), load=0 (no simulated load),
 // tree=N (how many chart rows the workspace re-renders; default 240), server=ms (simulated save round trip),
 // busy=ms&period=ms (the simulated load; default 45 every 97, as Ison), work=N (each derived computation done N times,
 // to model a heavier editor than this one; default 1, the shape and cost reproduced here).
@@ -13,8 +13,8 @@ import StarterKit from "@tiptap/starter-kit";
 import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { useKalam, useKalamValue } from "../dist/react.js";
-import { deepEqual, documentText, normalize, orderFormSnapshot, reportRange, studioState, textIndex } from "./derived.js";
-import { MedicationBlock, ITEMS, orderFormDocument, RecordField } from "./orderForm.js";
+import { deepEqual, documentText, normalize, orderSnapshot, panelState, reportRange, textIndex } from "./derived.js";
+import { ItemBlock, ITEMS, orderFormDocument, RecordField } from "./order-form.js";
 
 const params = new URLSearchParams(location.search);
 const ARM = params.get("arm") ?? "baseline";
@@ -29,12 +29,12 @@ const WORK = Math.max(1, Number(params.get("work") ?? 1));
 /** The derived computation, done WORK times (the extra results are discarded). */
 const heavy = (compute) => { for (let i = 1; i < WORK; i++) compute(); return compute(); };
 const normalized = (raw) => heavy(() => normalize(raw));
-// constant: A4 at 96 dpi (px), Host's sheet
+// constant: A4 at 96 dpi (px), the host's sheet
 const A4_WIDTH = 794, A4_HEIGHT = 1123;
-// constant: Host's fit zoom floor (usePaperZoom PAPER_ZOOM_MIN) and its laptop floor
+// constant: the host's fit zoom floor and its laptop floor
 const ZOOM_MIN = 30, ZOOM_LAPTOP_MIN = 60;
 
-// ---- editorTiming.ts, reproduced: input -> second animation frame -> performance.measure ---------------------------
+// ---- the host's editor timing, reproduced: input -> second animation frame -> performance.measure ---------------------------
 function startEditorTiming(surface, action, current = () => true) {
   const name = `host.editor.${surface}.${action}`, startName = `${name}.start`, endName = `${name}.end`;
   let start, live = true, frame;
@@ -72,7 +72,7 @@ function useEditorTimings(root, selector) {
     const box = root.current;
     let keyTarget = null;
     const matches = (event) => event.target instanceof Element && !!event.target.closest(selector);
-    const begin = () => startEditorTiming("orderForm", "keystroke", () => !!box?.isConnected).paint();
+    const begin = () => startEditorTiming("order", "keystroke", () => !!box?.isConnected).paint();
     const input = (event) => {
       if (!matches(event)) return;
       if (keyTarget === event.target) { keyTarget = null; return; }
@@ -108,8 +108,8 @@ function startLoad() {
 // ---- the editor ---------------------------------------------------------------------------------------------------
 function createEditor(element, onUpdate) {
   return new Editor({
-    element, extensions: [StarterKit, RecordField, MedicationBlock], content: orderFormDocument(),
-    editorProps: { attributes: { class: "orderForm-document orderForm-pad", role: "textbox", "aria-label": "OrderForm document", spellcheck: "false" } },
+    element, extensions: [StarterKit, RecordField, ItemBlock], content: orderFormDocument(),
+    editorProps: { attributes: { class: "order-document order-pad", role: "textbox", "aria-label": "Order form document", spellcheck: "false" } },
     onUpdate,
   });
 }
@@ -121,7 +121,7 @@ const Paper = memo(function Paper({ mount }) {
   return <div ref={host} />;
 });
 
-/** usePaperFit: whole-percent fit of the sheet into the scroller, floored as Host floors it. */
+/** usePaperFit: whole-percent fit of the sheet into the scroller, floored as the host floors it. */
 function usePaperFit(scroller) {
   const [fit, setFit] = useState(100);
   useLayoutEffect(() => {
@@ -139,14 +139,14 @@ function usePaperFit(scroller) {
   return fit;
 }
 
-// ---- the workspace: the React tree the state lift re-renders (Workspace + Studio), non-memoised as there ------
+// ---- the workspace: the React tree the state lift re-renders (the host workspace + panel), non-memoised ------
 function ItemRow({ item }) {
   const fields = Object.fromEntries(item.content.map((field) => [field.attrs.field, documentText({ type: "paragraph", content: field.content })]));
   return (
     <li className="row">
       <span className="badge">{item.attrs.id}</span>
       <span className="name">{fields.name}</span>
-      <span>{fields.dose}</span><span>{fields.frequency}</span><span>{fields.meal}</span><span>{fields.duration}</span>
+      <span>{fields.quantity}</span><span>{fields.schedule}</span><span>{fields.packing}</span><span>{fields.term}</span>
       <button type="button" tabIndex={-1}>Edit</button><button type="button" tabIndex={-1}>Stop</button>
     </li>
   );
@@ -154,46 +154,46 @@ function ItemRow({ item }) {
 function ChartRow({ index, words }) {
   return (
     <div className="chart-row">
-      <span className="dot" /><span>Encounter {index + 1}</span><span>{(index * 7) % 31 + 1} Oct</span>
+      <span className="dot" /><span>Entry {index + 1}</span><span>{(index * 7) % 31 + 1} Oct</span>
       <span className="muted">{words % (index + 3)} notes</span><button type="button" tabIndex={-1}>Open</button>
     </div>
   );
 }
-function Tools({ document, studio }) {
+function Tools({ document, panel }) {
   const started = performance.now();
   useLayoutEffect(() => { trace.render.push([started, performance.now()]); });
-  const items = document.content.filter((node) => node.type === "medicationBlock");
+  const items = document.content.filter((node) => node.type === "itemBlock");
   const sections = document.content.filter((node) => node.type === "heading").map((node) => documentText(node));
   return (
     <aside className="tools">
-      <h4>Studio</h4>
-      <p>{studio.words} words · {studio.item?.label ?? "no item"} · sections {sections.join(" / ")}</p>
-      <p className="muted">Investigations: {studio.investigations.slice(0, 80)}</p>
-      <p className="muted">Nutrition: {studio.nutrition.slice(0, 80)}</p>
+      <h4>Panel</h4>
+      <p>{panel.words} words · {panel.item?.label ?? "no item"} · sections {sections.join(" / ")}</p>
+      <p className="muted">Instructions: {panel.instructions.slice(0, 80)}</p>
+      <p className="muted">Packaging: {panel.packaging.slice(0, 80)}</p>
       <ol className="items">{items.map((item) => <ItemRow key={item.attrs.id} item={item} />)}</ol>
-      <div className="chart">{Array.from({ length: TREE }, (_, index) => <ChartRow key={index} index={index} words={studio.words} />)}</div>
+      <div className="chart">{Array.from({ length: TREE }, (_, index) => <ChartRow key={index} index={index} words={panel.words} />)}</div>
     </aside>
   );
 }
 
-const INITIAL_STUDIO = { generation: 0, words: 0, item: null, investigations: "", nutrition: "" };
+const INITIAL_PANEL = { generation: 0, words: 0, item: null, instructions: "", packaging: "" };
 
 function Workspace() {
   const scroller = useRef(null);
   const [editor, setEditor] = useState(null);
-  // Workspace's draft: the document lifted out of the editor (Studio's update(applyDocument(...))).
+  // The workspace's draft: the document lifted out of the editor (the host's update(applyDocument(...))).
   const [draft, setDraft] = useState(() => normalize(orderFormDocument()));
   const latestDraft = useRef(draft); latestDraft.current = draft;
   const range = useRef(null);
   const fit = usePaperFit(scroller);
-  useEditorTimings(scroller, ".orderForm-document");
+  useEditorTimings(scroller, ".order-document");
 
-  // One snapshot per document node, as useRichDocumentEditor's readSnapshot and createOrderFormSnapshotReader hold.
-  const held = useRef({ node: null, document: null, index: null, studio: null, generation: 0 });
+  // One snapshot per document node, as the host's editor hook and snapshot reader hold.
+  const held = useRef({ node: null, document: null, index: null, panel: null, generation: 0 });
   const read = (instance) => {
     const h = held.current;
     if (h.node !== instance.state.doc) {
-      h.node = instance.state.doc; h.document = normalized(instance.getJSON()); h.index = null; h.studio = null; h.generation += 1;
+      h.node = instance.state.doc; h.document = normalized(instance.getJSON()); h.index = null; h.panel = null; h.generation += 1;
     }
     return h;
   };
@@ -219,13 +219,13 @@ function Workspace() {
     editor.on("transaction", listener);
     return () => editor.off("transaction", listener);
   };
-  const selected = useRef(INITIAL_STUDIO);
-  const baselineStudio = useSyncExternalStore(subscribe, () => {
-    if (ARM !== "baseline" || !editor) return INITIAL_STUDIO;
+  const selected = useRef(INITIAL_PANEL);
+  const baselinePanel = useSyncExternalStore(subscribe, () => {
+    if (ARM !== "baseline" || !editor) return INITIAL_PANEL;
     return timed("derived", () => {
     const snapshot = read(editor);
-    snapshot.studio ??= heavy(() => orderFormSnapshot(editor.state.doc, snapshot.document, snapshot.generation));
-    const next = studioState(editor.state, snapshot.studio);
+    snapshot.panel ??= heavy(() => orderSnapshot(editor.state.doc, snapshot.document, snapshot.generation));
+    const next = panelState(editor.state, snapshot.panel);
     if (!deepEqual(selected.current, next)) selected.current = next;
     return selected.current;
     });
@@ -241,9 +241,9 @@ function Workspace() {
     }), { selection: true });
     return () => { lift(); dictation(); };
   }, [kalam, editor]);
-  const kalamStudio = useKalamValue(kalam, (snapshot) => timed("derived", () => studioState(editor.state,
-    snapshot.memo("studio", (s) => heavy(() => orderFormSnapshot(s.doc, s.json, s.revision))))), { initial: INITIAL_STUDIO, equal: deepEqual, selection: true });
-  const studio = ARM === "baseline" ? baselineStudio : kalamStudio;
+  const kalamPanel = useKalamValue(kalam, (snapshot) => timed("derived", () => panelState(editor.state,
+    snapshot.memo("panel", (s) => heavy(() => orderSnapshot(s.doc, s.json, s.revision))))), { initial: INITIAL_PANEL, equal: deepEqual, selection: true });
+  const panel = ARM === "baseline" ? baselinePanel : kalamPanel;
 
   // Save (Ctrl+S): flush first in the Kalam arm, so the save carries the last keystroke; measured as timeEditorSave.
   useEffect(() => {
@@ -251,7 +251,7 @@ function Workspace() {
     const save = async (event) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
       event.preventDefault();
-      const timing = startEditorTiming("orderForm", "save");
+      const timing = startEditorTiming("order", "save");
       let document;
       if (ARM === "kalam") document = kalam.flush().json;
       else if (ARM === "baseline") document = latestDraft.current;
@@ -281,13 +281,13 @@ function Workspace() {
   const frameStyle = FIT === "transform" ? { width: A4_WIDTH * scale, height: A4_HEIGHT * scale } : undefined;
   return (
     <div className="shell">
-      <nav className="rail">{["Today", "Visit", "Notes", "Docs", "Chat"].map((item) => <span key={item}>{item[0]}</span>)}</nav>
+      <nav className="rail">{["Today", "Orders", "Notes", "Docs", "Chat"].map((item) => <span key={item}>{item[0]}</span>)}</nav>
       <main className="paper-scroller" ref={scroller}>
         <div className="sheet-frame" style={frameStyle}>
           <div className="sheet" style={sheetStyle}><Paper mount={mount} /></div>
         </div>
       </main>
-      <Tools document={draft} studio={studio} />
+      <Tools document={draft} panel={panel} />
     </div>
   );
 }

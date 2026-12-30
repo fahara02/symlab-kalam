@@ -138,7 +138,7 @@ test("slices: a change to one field redraws only that field's component, never t
     const after = await page.evaluate(() => ({ ...window.renders }));
     const delta = Object.fromEntries(Object.keys(after).map((key) => [key, after[key] - before[key]]));
     console.log(`SLICE-RENDERS ${JSON.stringify(delta)}`);
-    assert.deepEqual(delta, { shell: 0, advice: 1, complaints: 0, lineA: 0 });
+    assert.deepEqual(delta, { shell: 0, advice: 1, remarks: 0, lineA: 0 });
   } finally {
     await browser.close();
   }

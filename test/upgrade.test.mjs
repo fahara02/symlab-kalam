@@ -174,7 +174,7 @@ test("task2: a flush with nothing pending does not run settled listeners again",
   time.advance(200);
   kalam.flush();
   kalam.flush();
-  assert.deepEqual(seen, [["Rxa", false]], "useKalamValue redraws through a bound store instead");
+  assert.deepEqual(seen, [["Hia", false]], "useKalamValue redraws through a bound store instead");
 });
 
 test("task5: moving the caret during a pause leaves the rest of the run to finish", () => {
@@ -232,7 +232,7 @@ test("task3: a failed snapshot read keeps pending work and delivers after the ed
   });
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(kalam.pending(), false);
   assert.ok(failures.some((failure) => failure.phase === "host" && failure.option === "snapshot"));
 });
@@ -344,7 +344,7 @@ test("task5: a new transaction during a pause abandons the rest and keeps it due
   editor.type("a");
   time.paint();
   assert.equal(time.nextTimer(), true);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   editor.type("b");
   assert.ok(kalam.pending());
   time.paint();
@@ -353,7 +353,7 @@ test("task5: a new transaction during a pause abandons the rest and keeps it due
     time.nextTimer();
     guard += 1;
   }
-  assert.deepEqual(seen, ["Rxa", "Rxab", "Rxab", "Rxab", "Rxab", "Rxab", "Rxab", "Rxab", "Rxab"]);
+  assert.deepEqual(seen, ["Hia", "Hiab", "Hiab", "Hiab", "Hiab", "Hiab", "Hiab", "Hiab", "Hiab"]);
   assert.equal(kalam.pending(), false);
 });
 
@@ -469,7 +469,7 @@ test("task8: a failed normalize falls back to the last document that normalized"
   time.paint();
   time.advance(200);
   assert.equal(seen.length, 1);
-  assert.deepEqual(seen[0].json, { kind: "good", text: "Rxa" });
+  assert.deepEqual(seen[0].json, { kind: "good", text: "Hia" });
   fail = true;
   editor.type("b");
   time.paint();
@@ -508,13 +508,13 @@ test("task8: a failed normalize with no previous document skips the run and repo
   time.advance(200);
   assert.deepEqual(
     seen.map((snapshot) => snapshot.json.text),
-    ["Rxab"],
+    ["Hiab"],
   );
 });
 
 test("task9: shareEqual keeps item identities across one insert or removal at the top", () => {
-  const before = { lines: Array.from({ length: 100 }, (_, index) => ({ id: String(index), dose: "1" })) };
-  const inserted = { lines: [{ id: "new", dose: "0" }, ...before.lines.map((line) => ({ ...line }))] };
+  const before = { lines: Array.from({ length: 100 }, (_, index) => ({ id: String(index), qty: "1" })) };
+  const inserted = { lines: [{ id: "new", qty: "0" }, ...before.lines.map((line) => ({ ...line }))] };
   const sharedInsert = shareEqual(before, inserted);
   assert.equal(sharedInsert.lines.length, 101);
   let keptInsert = 0;
@@ -523,7 +523,7 @@ test("task9: shareEqual keeps item identities across one insert or removal at th
   }
   assert.equal(keptInsert, 100);
   assert.deepEqual(sharedInsert, inserted);
-  const removingBefore = { lines: [{ id: "new", dose: "0" }, ...before.lines] };
+  const removingBefore = { lines: [{ id: "new", qty: "0" }, ...before.lines] };
   const removed = { lines: before.lines.map((line) => ({ ...line })) };
   const sharedRemove = shareEqual(removingBefore, removed);
   let keptRemove = 0;
@@ -545,17 +545,17 @@ test("task9: shareEqual key leaves null, text and numbers alone", () => {
 test("task9: shareEqual key matches array items across inserts, moves and edits", () => {
   const before = {
     lines: [
-      { id: "a", dose: "1", meta: { keep: true } },
-      { id: "b", dose: "2", meta: { keep: true } },
-      { id: "c", dose: "3", meta: { keep: true } },
+      { id: "a", qty: "1", meta: { keep: true } },
+      { id: "b", qty: "2", meta: { keep: true } },
+      { id: "c", qty: "3", meta: { keep: true } },
     ],
   };
   const after = {
     lines: [
-      { id: "new", dose: "0", meta: { keep: false } },
-      { id: "c", dose: "30", meta: { keep: true } },
-      { id: "a", dose: "1", meta: { keep: true } },
-      { id: "b", dose: "2", meta: { keep: true } },
+      { id: "new", qty: "0", meta: { keep: false } },
+      { id: "c", qty: "30", meta: { keep: true } },
+      { id: "a", qty: "1", meta: { keep: true } },
+      { id: "b", qty: "2", meta: { keep: true } },
     ],
   };
   const shared = shareEqual(before, after, { key: (item) => item.id });

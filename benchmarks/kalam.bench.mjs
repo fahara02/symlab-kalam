@@ -56,12 +56,12 @@ results.push(
 
 const before = {
   advice: "rest",
-  lines: Array.from({ length: 100 }, (_, index) => ({ id: String(index), dose: "1" })),
+  lines: Array.from({ length: 100 }, (_, index) => ({ id: String(index), qty: "1" })),
   vitals: { bp: "120/80", pulse: 72 },
 };
 const after = {
   advice: "rest well",
-  lines: before.lines.map((line, index) => (index === 50 ? { ...line, dose: "2" } : { ...line })),
+  lines: before.lines.map((line, index) => (index === 50 ? { ...line, qty: "2" } : { ...line })),
   vitals: { ...before.vitals },
 };
 

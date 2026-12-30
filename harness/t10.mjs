@@ -1,9 +1,9 @@
-// Kalam T10 runner: real Chromium (Playwright, headless, one browser), Host's typing cadence and budgets.
+// Kalam T10 runner: real Chromium (Playwright, headless, one browser), a host editor's typing cadence and budgets.
 //   npm run t10 -- --runs 10 [--arms baseline,kalam,bare] [--widths 390,1478] [--fit zoom|transform] [--no-load]
 //                  [--busy 45 --period 97] [--work 1] [--tree 240]   (page parameters; see harness/main.jsx)
-// Per run, per width, per arm: a fresh page, a click into a item line, End, 51 keystrokes one at a time with 35 ms
+// Per run, per width, per arm: a fresh page, a click into an item line, End, 51 keystrokes one at a time with 35 ms
 // between (the journey's keyboard.type delay), then Ctrl+S. Collected through a PerformanceObserver of the
-// host.editor.* measures, reported as editorTimingReport does (p90 = sorted[ceil(n * .9) - 1]).
+// host.editor.* measures, reported as an editor timing report does (p90 = sorted[ceil(n * .9) - 1]).
 // Exit 0 only if the Kalam arm keeps every keystroke within 50 ms (at least ten) and the save within 500 ms in every run
 // at every width, and every save carried the last keystroke.
 import { createServer } from "node:http";
@@ -31,13 +31,13 @@ const PAGE = {
   tree: option("tree", "240"),
 };
 const query = new URLSearchParams({ fit: FIT, ...PAGE, ...(LOAD ? {} : { load: "0" }) }).toString();
-// constant: Host T10 (native-editor.mjs assertEditorBudgets, the journey's keyboard.type delay)
+// constant: the T10 budgets (keystroke and save) and the journey's keyboard.type delay
 const KEYSTROKE_BUDGET_MS = 50,
   SAVE_BUDGET_MS = 500,
   MIN_KEYSTROKES = 10,
   KEY_DELAY_MS = 35;
-// constant: 51 keystrokes, as the record-editor journey's orderForm surface
-const TYPED = " Fictional edit amlodipine 5 mg after meal kalamT10";
+// constant: 51 keystrokes, as the record-editor journey's order surface
+const TYPED = " Fictional edit copier paper 5 boxes loose kalamT10";
 if (TYPED.length !== 51) throw new Error("The typed text must be 51 keystrokes");
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -91,7 +91,7 @@ async function once(browser, arm, width) {
     await page.addInitScript(observe);
     await page.goto(`${origin}/?arm=${arm}&${query}`);
     await page.waitForFunction(() => window.__harness?.ready === true);
-    const target = page.locator('[data-item="med-20"] [data-field="name"]');
+    const target = page.locator('[data-item="item-20"] [data-field="name"]');
     await target.click();
     await page.keyboard.press("End");
     await page.waitForTimeout(300);
@@ -120,7 +120,7 @@ async function once(browser, arm, width) {
       if (entry.name !== `host.editor.${surface}.${action}.${outcome}`)
         throw new Error(`Unexpected timing ${entry.name}`);
     }
-    const painted = timings.filter((entry) => entry.name === "host.editor.orderForm.keystroke.painted");
+    const painted = timings.filter((entry) => entry.name === "host.editor.order.keystroke.painted");
     const keystrokes = painted.map((entry) => entry.duration);
     // Attribution: how much of each over-budget keystroke's window was the load, the derived work, or the workspace render.
     const inside = (list, from, to) =>
@@ -143,7 +143,7 @@ async function once(browser, arm, width) {
       .toFixed(1);
     const derivedTotal = +trace.derived.reduce((sum, [a, b]) => sum + b - a, 0).toFixed(1);
     const saves = timings
-      .filter((entry) => entry.name === "host.editor.orderForm.save.acknowledged")
+      .filter((entry) => entry.name === "host.editor.order.save.acknowledged")
       .map((entry) => entry.duration);
     return {
       keystrokes,

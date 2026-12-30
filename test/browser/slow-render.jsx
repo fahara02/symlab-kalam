@@ -83,11 +83,11 @@ window.flushValueAndRead = () => {
 // Slices: a shell that draws nothing of the draft, and one component per field, each subscribed to its own slice.
 import { memo } from "react";
 import { shareEqual } from "../../dist/index.js";
-const sliced = createDraftStore({ initial: { advice: "rest", complaints: "cough", lines: [{ id: "a", dose: "1" }] }, share: (current, next) => shareEqual(current, next) });
-window.renders = { shell: 0, advice: 0, complaints: 0, lineA: 0 };
+const sliced = createDraftStore({ initial: { advice: "rest", remarks: "draft", lines: [{ id: "a", qty: "1" }] }, share: (current, next) => shareEqual(current, next) });
+window.renders = { shell: 0, advice: 0, remarks: 0, lineA: 0 };
 const Field = memo(function Field({ name }) { const value = useDraftStore(sliced, (d) => d[name]); window.renders[name] += 1; return <p>{value}</p>; });
-const Line = memo(function Line({ id }) { const line = useDraftStore(sliced, (d) => d.lines.find((l) => l.id === id)); window.renders.lineA += 1; return <p>{line?.dose}</p>; });
-function Shell() { window.renders.shell += 1; return <><Field name="advice" /><Field name="complaints" /><Line id="a" /></>; }
+const Line = memo(function Line({ id }) { const line = useDraftStore(sliced, (d) => d.lines.find((l) => l.id === id)); window.renders.lineA += 1; return <p>{line?.qty}</p>; });
+function Shell() { window.renders.shell += 1; return <><Field name="advice" /><Field name="remarks" /><Line id="a" /></>; }
 window.mountSlices = () => { createRoot(document.getElementById("root")).render(<Shell />); };
 /** The editor's lift rebuilds the whole draft (as applyDocument does); only the advice changed. */
-window.typeAdvice = (words) => { const now = sliced.get(); sliced.within({ flushed: false }, () => sliced.set({ advice: words, complaints: `${now.complaints}`, lines: now.lines.map((l) => ({ ...l })) })); };
+window.typeAdvice = (words) => { const now = sliced.get(); sliced.within({ flushed: false }, () => sliced.set({ advice: words, remarks: `${now.remarks}`, lines: now.lines.map((l) => ({ ...l })) })); };

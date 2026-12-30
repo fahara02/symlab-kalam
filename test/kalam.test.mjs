@@ -111,7 +111,7 @@ test("after the paint, derived work waits the quiet gap so it lands between keys
   time.advance(49);
   assert.deepEqual(seen, []);
   time.advance(1);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
 });
 
 test("a fast burst coalesces into one call with the latest snapshot; a long burst still runs by the deadline", () => {
@@ -126,7 +126,7 @@ test("a fast burst coalesces into one call with the latest snapshot; a long burs
     time.advance(30);
   }
   time.advance(50);
-  assert.deepEqual(seen, ["Rxabc"], "one call, the last keystroke included");
+  assert.deepEqual(seen, ["Hiabc"], "one call, the last keystroke included");
   seen.length = 0;
   for (let i = 0; i < 10; i++) {
     editor.type("x");
@@ -143,16 +143,16 @@ test("flush() carries the keystroke typed just before a save, and leaves nothing
     seen = [];
   const kalam = createKalam(editor, { scheduler: time.scheduler });
   kalam.subscribe("derived", (snapshot) => seen.push(text(snapshot)));
-  editor.type("Item");
+  editor.type("Note");
   assert.equal(kalam.pending(), true);
   const saved = kalam.flush();
-  assert.equal(text(saved), "RxNapa", "the save reads the document with its last keystroke");
-  assert.deepEqual(seen, ["RxNapa"], "subscribers settled before the save");
+  assert.equal(text(saved), "HiNote", "the save reads the document with its last keystroke");
+  assert.deepEqual(seen, ["HiNote"], "subscribers settled before the save");
   assert.equal(kalam.pending(), false);
   time.paint();
   time.advance(1000);
-  assert.deepEqual(seen, ["RxNapa"], "flush is idempotent: the cancelled timers do not run it again");
-  assert.equal(text(kalam.flush()), "RxNapa");
+  assert.deepEqual(seen, ["HiNote"], "flush is idempotent: the cancelled timers do not run it again");
+  assert.equal(text(kalam.flush()), "HiNote");
 });
 
 test("nothing is lost: after any sequence, undo and redo included, the snapshot equals the document", () => {
@@ -163,11 +163,11 @@ test("nothing is lost: after any sequence, undo and redo included, the snapshot 
   kalam.subscribe("derived", (snapshot) => {
     last = snapshot;
   });
-  editor.type("Tab. Item 500");
+  editor.type("Box. Note 500");
   time.paint();
   time.advance(200);
   editor.command(undo);
-  editor.type("Ace");
+  editor.type("Pen");
   editor.command(undo);
   editor.command(redo);
   time.paint();
@@ -291,8 +291,8 @@ test("each derived delivery says how it came: scheduled after the paint, or a fl
   editor.type("b");
   kalam.flush();
   assert.deepEqual(seen, [
-    ["Rxa", false],
-    ["Rxab", true],
+    ["Hia", false],
+    ["Hiab", true],
   ]);
 });
 
@@ -411,8 +411,8 @@ test("shareEqual keeps the identity of every part a change did not touch; an ato
   const before = {
     advice: "rest",
     lines: [
-      { id: "a", dose: "1" },
-      { id: "b", dose: "2" },
+      { id: "a", qty: "1" },
+      { id: "b", qty: "2" },
     ],
     vitals: { bp: "120/80" },
     document: { type: "doc" },
@@ -420,8 +420,8 @@ test("shareEqual keeps the identity of every part a change did not touch; an ato
   const after = {
     advice: "rest well",
     lines: [
-      { id: "a", dose: "1" },
-      { id: "b", dose: "3" },
+      { id: "a", qty: "1" },
+      { id: "b", qty: "3" },
     ],
     vitals: { bp: "120/80" },
     document: { type: "doc" },

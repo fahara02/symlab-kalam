@@ -1,5 +1,5 @@
-// A orderForm-size document on Host's shape: S / O / A / P sections, fields as `recordField` blocks and about 40
-// item lines as `medicationBlock`s, about 6,000 characters. Fictional content; nothing here is imported from Host.
+// An order-form-size document: Request and Details sections, fields as `recordField` blocks, about 40 item lines as
+// `itemBlock`s, then a Notes section; about 6,000 characters. Fictional content; nothing here is imported.
 import { Node, mergeAttributes } from "@tiptap/core";
 
 export const RecordField = Node.create({
@@ -13,13 +13,13 @@ export const RecordField = Node.create({
   }), 0],
 });
 
-export const MedicationBlock = Node.create({
-  name: "medicationBlock",
+export const ItemBlock = Node.create({
+  name: "itemBlock",
   group: "block",
   content: "recordField+",
   addAttributes: () => ({ id: { default: "" } }),
   parseHTML: () => [{ tag: "div[data-item]" }],
-  renderHTML: ({ HTMLAttributes, node }) => ["div", mergeAttributes(HTMLAttributes, { class: "medication-block", "data-item": node.attrs.id }), 0],
+  renderHTML: ({ HTMLAttributes, node }) => ["div", mergeAttributes(HTMLAttributes, { class: "item-block", "data-item": node.attrs.id }), 0],
 });
 
 const text = (value) => (value ? [{ type: "text", text: value }] : []);
@@ -27,51 +27,51 @@ const field = (name, label, value) => ({ type: "recordField", attrs: { field: na
 const heading = (value) => ({ type: "heading", attrs: { level: 3 }, content: text(value) });
 const paragraph = (value) => ({ type: "paragraph", content: text(value) });
 
-const PRODUCTS = ["Amlodipine", "Losartan", "Metformin", "Atorvastatin", "Omeprazole", "Esomeprazole", "Paracetamol", "Cefuroxime",
-  "Azithromycin", "Montelukast", "Fexofenadine", "Salbutamol", "Levothyroxine", "Bisoprolol", "Clopidogrel", "Gliclazide",
-  "Vitamin D3", "Calcium carbonate", "Folic acid", "Ferrous sulphate", "Domperidone", "Ondansetron", "Pantoprazole", "Rosuvastatin",
-  "Telmisartan", "Furosemide", "Spironolactone", "Prednisolone", "Doxycycline", "Ciprofloxacin", "Metronidazole", "Ranitidine",
-  "Cetirizine", "Loratadine", "Diclofenac", "Naproxen", "Tramadol", "Gabapentin", "Pregabalin", "Sertraline"];
-const DOSES = ["5 mg", "50 mg", "500 mg", "10 mg", "20 mg", "40 mg", "1 g", "250 mg"];
-const FREQUENCY = ["1+0+1", "1+1+1", "0+0+1", "1+0+0", "BD", "TDS"];
-const MEAL = ["after meal", "before meal", "empty stomach"];
-const DURATION = ["5 days", "7 days", "14 days", "1 month", "continue"];
+const PRODUCTS = ["Copier paper", "Ballpoint pens", "Stapler", "Staple refills", "Box files", "Ring binders", "Sticky notes", "Desk lamp",
+  "Whiteboard", "Board markers", "Cable ties", "Extension lead", "Packing tape", "Bubble wrap", "Shipping boxes", "Label rolls",
+  "Hand towels", "Floor cleaner", "Bin liners", "Coffee beans", "Paper cups", "Tea bags", "Water filters", "Batteries AA",
+  "Batteries AAA", "USB drives", "Keyboard", "Mouse pads", "Monitor stand", "Office chair", "Footrest", "Desk organiser",
+  "Envelopes C4", "Envelopes DL", "Scissors", "Glue sticks", "Highlighters", "Notebooks A5", "Clipboards", "Paper clips"];
+const QUANTITIES = ["5 boxes", "50 units", "500 sheets", "10 packs", "20 units", "40 rolls", "1 pallet", "250 units"];
+const SCHEDULE = ["weekly", "monthly", "once", "quarterly", "daily", "fortnightly"];
+const PACKING = ["boxed", "loose", "on pallet"];
+const TERM = ["5 days", "7 days", "14 days", "1 month", "continue"];
 
 export const ITEMS = PRODUCTS.length;
 
 export function orderFormDocument() {
   const items = PRODUCTS.map((product, i) => ({
-    type: "medicationBlock", attrs: { id: `med-${i + 1}` }, content: [
-      field("name", "Item", `Tab. ${product}`),
-      field("dose", "Dose", DOSES[i % DOSES.length]),
-      field("frequency", "Frequency", FREQUENCY[i % FREQUENCY.length]),
-      field("meal", "Meal", MEAL[i % MEAL.length]),
-      field("duration", "Duration", DURATION[i % DURATION.length]),
+    type: "itemBlock", attrs: { id: `item-${i + 1}` }, content: [
+      field("name", "Item", `No. ${product}`),
+      field("quantity", "Quantity", QUANTITIES[i % QUANTITIES.length]),
+      field("schedule", "Schedule", SCHEDULE[i % SCHEDULE.length]),
+      field("packing", "Packing", PACKING[i % PACKING.length]),
+      field("term", "Term", TERM[i % TERM.length]),
     ],
   }));
   return { type: "doc", content: [
-    heading("OrderForm"),
+    heading("Order form"),
     field("customer.name", "Customer", "Fictional Customer A"),
-    field("customer.age", "Age", "54 years"),
-    field("customer.sex", "Sex", "Female"),
+    field("customer.account", "Account", "54-1182"),
+    field("customer.region", "Region", "North"),
     field("date", "Date", "22 November 2026"),
-    heading("S"),
-    field("complaint", "Chief complaint", "Intermittent central chest tightness for three weeks, worse on climbing stairs and relieved by rest within five minutes. Associated shortness of breath on exertion, occasional palpitations at night, and ankle swelling by evening. No syncope, no fever, no cough with sputum."),
-    field("history", "History", "Known hypertension for eight years and type 2 diabetes for five years, on irregular treatment. Father had a myocardial infarction at sixty. Non-smoker; no alcohol. Reports poor adherence to diet and missed doses during travel. Previous echocardiogram two years ago was reported as normal with preserved ejection fraction."),
-    field("drugHistory", "Product history", "Amlodipine and metformin taken irregularly; over-the-counter antacids several times a week; no known product allergy."),
-    heading("O"),
-    field("bp", "BP", "158/96 mmHg"), field("pulse", "Pulse", "92 /min, regular"), field("temperature", "Temperature", "98.4 F"),
-    field("weight", "Weight", "71 kg"), field("spo2", "SpO2", "97 % on room air"),
-    field("examination", "On examination", "Mild pitting oedema of both ankles. Heart sounds normal with no murmur; chest clear on auscultation. Abdomen soft and non-tender, no organomegaly. Fundoscopy shows grade one hypertensive changes. Peripheral pulses present and equal."),
-    heading("A"),
-    field("diagnosis", "Diagnosis", "Stable angina, to be evaluated; uncontrolled essential hypertension; type 2 diabetes mellitus with suboptimal control; dyspepsia."),
-    field("differential", "Differential", "Gastro-oesophageal reflux disease; anxiety-related chest pain; anaemia contributing to exertional breathlessness."),
-    heading("P"),
+    heading("Request"),
+    field("summary", "Summary", "A restock of the second-floor office supplies for three weeks, larger than usual because of the new team joining on Monday. Associated request for packing material for the archive move, extra cleaning supplies by evening, and kitchen stock. No furniture, no printers, no software licences this time."),
+    field("background", "Background", "A regular customer for eight years with a standing monthly order for five years, on irregular delivery days. Head office places a larger order at year end. Prefers recycled paper; no plastic cups. Reports late deliveries and missed items during holidays. Previous audit two years ago was reported as clean with complete paperwork."),
+    field("previousOrders", "Previous orders", "Copier paper and pens ordered irregularly; small top-up orders several times a week; no open complaints."),
+    heading("Details"),
+    field("budget", "Budget", "1,580 per month"), field("contact", "Contact", "Front desk, weekdays"), field("dock", "Dock", "Bay 4"),
+    field("weight", "Weight", "71 kg"), field("access", "Access", "Lift to second floor"),
+    field("site", "Site notes", "The loading bay is shared with the neighbouring unit until noon. Lift holds a single pallet at a time; stairs are clear on weekdays. Reception signs for parcels, no signature for pallets. Visitor parking is free and close to the door. Security desk opens at eight."),
+    field("decision", "Decision", "Approved, to be confirmed; recurring items split into a standing order; stationery bundled with the monthly delivery; kitchen stock."),
+    field("alternatives", "Alternatives", "Collect from the depot; split delivery across two days; a smaller order now and a top-up after review."),
+    heading("Items"),
     ...items,
-    field("investigations", "Investigations", "ECG, troponin I, fasting lipid profile, HbA1c, serum creatinine and electrolytes, complete blood count, chest X-ray PA view, echocardiogram, exercise tolerance test after review."),
-    field("nutrition", "Nutrition", "Low salt diet under five grams a day; reduce refined carbohydrate and sugary drinks; two portions of fruit and three of vegetables daily; small frequent meals."),
-    field("advice", "Advice", "Walk thirty minutes a day on level ground; stop and rest if chest tightness starts; record home blood pressure twice daily; bring the readings to the next visit; seek emergency care for pain lasting more than fifteen minutes."),
-    paragraph("Return earlier if the chest pain changes in character, comes at rest, or is accompanied by sweating or breathlessness."),
-    field("followUp", "Follow-up", "Two weeks, with reports."),
+    heading("Notes"),
+    field("instructions", "Instructions", "Call ahead, check the dock, sign for the pallet, count boxes against the list, photograph any damage, leave the delivery note at reception, collect empty crates, confirm by email after unloading."),
+    field("packaging", "Packaging", "Low plastic packing under five kilograms a box; reduce filler and loose wrapping; two layers of card for glassware and three for screens daily; small frequent drops."),
+    field("advice", "Advice", "Deliver between nine and eleven on weekdays; stop and call if the dock is blocked; record the number of boxes twice; bring the signed copy to the next visit; raise a ticket for any delay of more than fifteen minutes."),
+    paragraph("Return earlier if the order changes in size, comes at short notice, or is accompanied by a change of delivery address."),
+    field("followUp", "Follow-up", "Two weeks, with invoice."),
   ] };
 }

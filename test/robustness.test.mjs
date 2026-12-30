@@ -107,13 +107,13 @@ test("a throwing derived listener is reported, other due listeners still run, an
   editor.type("a");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(failures[0].phase, "derived");
   assert.equal(kalam.pending(), false);
   editor.type("b");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa", "Rxab"]);
+  assert.deepEqual(seen, ["Hia", "Hiab"]);
 });
 
 test("a throwing onFailure hook is contained and delivery continues", () => {
@@ -135,7 +135,7 @@ test("a throwing onFailure hook is contained and delivery continues", () => {
     time.paint();
     time.advance(200);
   });
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
 });
 
 test("a throwing normalize hook with no previous document skips the run and is reported", () => {
@@ -255,7 +255,7 @@ test("scheduler failures are reported and contained; flush still delivers pendin
   assert.doesNotThrow(() => editor.type("a"));
   assert.deepEqual(seen, []);
   kalam.flush();
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.ok(failures.length >= 2);
   assert.ok(failures.every((failure) => failure.phase === "scheduler"));
 });
@@ -277,10 +277,10 @@ test("listeners added or removed during delivery see only the next delivery", ()
   stopB = kalam.subscribe("derived", () => seen.push("B"));
   editor.type("a");
   kalam.flush();
-  assert.deepEqual(seen, ["A:Rxa"]);
+  assert.deepEqual(seen, ["A:Hia"]);
   editor.type("b");
   kalam.flush();
-  assert.deepEqual(seen, ["A:Rxa", "A:Rxab", "C:Rxab"]);
+  assert.deepEqual(seen, ["A:Hia", "A:Hiab", "C:Hiab"]);
 });
 
 test("store listener failures are isolated and invalid store inputs fail with typed errors", () => {

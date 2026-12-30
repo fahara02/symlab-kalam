@@ -16,7 +16,7 @@ test("one throwing derived listener does not stop the other due listeners", () =
   editor.type("a");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(failures.length, 1);
   assert.equal(failures[0].revision, 1);
   assert.equal(failures[0].flushed, false);

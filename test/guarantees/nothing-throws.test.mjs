@@ -112,7 +112,7 @@ test("a throwing scheduler is contained and reported as scheduler failure", () =
   kalam.subscribe("derived", (snapshot) => seen.push(text(snapshot)));
   assert.doesNotThrow(() => editor.type("a"));
   kalam.flush();
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.ok(failures.length >= 2);
   assert.ok(failures.every((failure) => failure.phase === "scheduler"));
 });

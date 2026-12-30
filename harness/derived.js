@@ -1,9 +1,9 @@
-// The derived work Host runs per keystroke today, reproduced in cost and shape (not imported):
-//  - normalize: the surface's pass over the whole getJSON() result (useRichDocumentEditor's `normalize`);
+// The derived work a host editor runs per keystroke, reproduced in cost and shape:
+//  - normalize: the surface's pass over the whole getJSON() result (the editor hook's `normalize`);
 //  - textIndex: reportRange's documentTextIndex, which rebuilds a ProseMirror node from the JSON, walks it into spans
-//    and checks the text against the JSON's own text (rich.ts documentTextIndex / nativeDocumentTextIndex);
-//  - studioState: Studio's useEditorState selector (orderFormSnapshot.ts and Chips.tsx): word count over
-//    the document text, dictationTargets' walk for investigations and nutrition, lastItem and currentItem.
+//    and checks the text against the JSON's own text;
+//  - panelState: the side panel's useEditorState selector (the order snapshot and the item chips): word count over
+//    the document text, dictationTargets' walk for instructions and packaging, lastItem and currentItem.
 
 /** A copy of the document with empty attributes dropped and adjacent same-mark text merged, as a surface normaliser does. */
 export function normalize(node) {
@@ -95,14 +95,14 @@ function dictationTargets(doc) {
   let itemNumber = 0;
   const items = new Map();
   doc.descendants((node, pos, parent) => {
-    if (node.type.name === "medicationBlock") {
+    if (node.type.name === "itemBlock") {
       itemNumber++;
-      items.set(node, `Hi ${itemNumber} · ${node.children.find((child) => child.attrs.field === "name")?.textContent || "Unnamed item"}`);
+      items.set(node, `Item ${itemNumber} · ${node.children.find((child) => child.attrs.field === "name")?.textContent || "Unnamed item"}`);
     }
     if (node.type.name !== "recordField") return;
-    const isItem = parent?.type.name === "medicationBlock";
+    const isItem = parent?.type.name === "itemBlock";
     targets.push({ id: JSON.stringify([isItem ? String(parent.attrs.id) : null, node.attrs.field]),
-      group: isItem ? items.get(parent) : "General notes", value: node.textBetween(0, node.content.size, "", "\n"),
+      group: isItem ? items.get(parent) : "Notes", value: node.textBetween(0, node.content.size, "", "\n"),
       from: pos + 1, to: pos + node.nodeSize - 1 });
   });
   const counts = new Map();
@@ -113,7 +113,7 @@ function dictationTargets(doc) {
 function lastItem(doc) {
   let last = null;
   doc.descendants((node) => {
-    if (node.type.name === "medicationBlock" && node.attrs.id) {
+    if (node.type.name === "itemBlock" && node.attrs.id) {
       last = { id: String(node.attrs.id), label: node.children.find((child) => child.attrs.field === "name")?.textContent || "the last item" };
     }
   });
@@ -124,35 +124,35 @@ function currentItem(state, fallback) {
   const { $from } = state.selection;
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
-    if (node.type.name === "medicationBlock" && node.attrs.id) {
+    if (node.type.name === "itemBlock" && node.attrs.id) {
       return { id: String(node.attrs.id), label: node.children.find((child) => child.attrs.field === "name")?.textContent || "this item" };
     }
   }
   return fallback();
 }
 
-const INVESTIGATIONS = JSON.stringify([null, "investigations"]), NUTRITION = JSON.stringify([null, "nutrition"]);
+const INSTRUCTIONS = JSON.stringify([null, "instructions"]), PACKAGING = JSON.stringify([null, "packaging"]);
 
-/** createOrderFormSnapshotReader's value for one document (cache it per document node). */
-export function orderFormSnapshot(doc, json, generation) {
+/** The host's snapshot reader's value for one document (cache it per document node). */
+export function orderSnapshot(doc, json, generation) {
   const targets = dictationTargets(doc);
   return {
     generation,
     words: documentText(json).split(/\s+/).filter(Boolean).length,
-    investigations: targets.find((target) => target.id === INVESTIGATIONS)?.value ?? "",
-    nutrition: targets.find((target) => target.id === NUTRITION)?.value ?? "",
+    instructions: targets.find((target) => target.id === INSTRUCTIONS)?.value ?? "",
+    packaging: targets.find((target) => target.id === PACKAGING)?.value ?? "",
     lastItem: lastItem(doc),
   };
 }
 
-/** The Studio selector's result for a state and that document's snapshot. */
-export function studioState(state, snapshot) {
+/** The panel selector's result for a state and that document's snapshot. */
+export function panelState(state, snapshot) {
   return {
     generation: snapshot.generation,
     words: snapshot.words,
     item: currentItem(state, () => snapshot.lastItem),
-    investigations: snapshot.investigations,
-    nutrition: snapshot.nutrition,
+    instructions: snapshot.instructions,
+    packaging: snapshot.packaging,
   };
 }
 

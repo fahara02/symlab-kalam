@@ -105,8 +105,8 @@ useKalamDerived(kalam, (current) => void current.json.title);
 useKalamValue(kalam, (current) => current.json.title, { initial: selected });
 
 const shared = shareEqual(
-  { lines: [{ id: "a", dose: "1" }] },
-  { lines: [{ id: "a", dose: "2" }] },
+  { lines: [{ id: "a", qty: "1" }] },
+  { lines: [{ id: "a", qty: "2" }] },
   { key: (item) => item.id },
 );
 const lineId: string = shared.lines[0].id;

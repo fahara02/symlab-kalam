@@ -16,12 +16,12 @@ test("after a throwing derived listener the next delivery still runs normally", 
   editor.type("a");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(kalam.pending(), false);
   editor.type("b");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa", "Rxab"]);
+  assert.deepEqual(seen, ["Hia", "Hiab"]);
   assert.equal(failures[0].phase, "derived");
 });
 
@@ -44,7 +44,7 @@ test("a failing injected scheduler falls back and still delivers work", { timeou
   kalam.subscribe("derived", (snapshot) => seen.push(text(snapshot)));
   editor.type("a");
   await new Promise((resolve) => setTimeout(resolve, 150));
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.ok(failures.some((failure) => failure.phase === "scheduler"));
   kalam.destroy();
 });
@@ -73,6 +73,6 @@ test("a normalized read failure skips that run, reports once, and later transact
   editor.type("b");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxab"]);
+  assert.deepEqual(seen, ["Hiab"]);
   assert.equal(failures.filter((failure) => failure.phase === "normalize").length, 1);
 });

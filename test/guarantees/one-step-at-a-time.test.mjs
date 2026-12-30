@@ -45,11 +45,11 @@ test("a transaction dispatched during delivery waits for its own paint frame", (
   editor.type("a");
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(kalam.pending(), true);
   time.paint();
   time.advance(200);
-  assert.deepEqual(seen, ["Rxa", "Rxab"]);
+  assert.deepEqual(seen, ["Hia", "Hiab"]);
 });
 
 test("listeners added or removed during delivery see only the next delivery", () => {
@@ -69,8 +69,8 @@ test("listeners added or removed during delivery see only the next delivery", ()
   stopB = kalam.subscribe("derived", () => seen.push("B"));
   editor.type("a");
   kalam.flush();
-  assert.deepEqual(seen, ["A:Rxa"]);
+  assert.deepEqual(seen, ["A:Hia"]);
   editor.type("b");
   kalam.flush();
-  assert.deepEqual(seen, ["A:Rxa", "A:Rxab", "C:Rxab"]);
+  assert.deepEqual(seen, ["A:Hia", "A:Hiab", "C:Hiab"]);
 });

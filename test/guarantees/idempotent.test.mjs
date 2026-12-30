@@ -11,7 +11,7 @@ test("flush is idempotent and does not redeliver settled work", () => {
   editor.type("a");
   const first = kalam.flush();
   const second = kalam.flush();
-  assert.deepEqual(seen, ["Rxa"]);
+  assert.deepEqual(seen, ["Hia"]);
   assert.equal(first.revision, second.revision);
   assert.equal(kalam.pending(), false);
 });
